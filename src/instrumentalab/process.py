@@ -1,6 +1,7 @@
 """Procesos con variables identificadas individualmente, sin modelo físico."""
 
 from dataclasses import dataclass, field
+import math
 
 from .signals import SignalBoard, SignalSample
 from .units import Quantity, UnitError
@@ -49,6 +50,56 @@ class GuidedPressureScenario:
         self.pressure = Quantity(new_base, "Pa").to(self.initial.unit)
 
 
+@dataclass
+class FirstOrderPressureResponse:
+    """Ensayo presión–válvula de primer orden y tiempo muerto; no es hidráulica predictiva."""
+
+    initial: Quantity
+    target: Quantity
+    relieved: Quantity
+    response_seconds: float
+    delay_seconds: float = 0
+    pressure: Quantity = field(init=False)
+    fixed: bool = False
+    time: float = field(default=0, init=False)
+    commands: list[tuple[float, float]] = field(default_factory=list, init=False)
+
+    def __post_init__(self) -> None:
+        if any(item.dimension != "pressure" for item in (self.initial, self.target, self.relieved)):
+            raise UnitError("La respuesta requiere presiones")
+        if not math.isfinite(self.response_seconds) or self.response_seconds <= 0:
+            raise ValueError("La constante de tiempo debe ser positiva")
+        if not math.isfinite(self.delay_seconds) or self.delay_seconds < 0:
+            raise ValueError("La demora no puede ser negativa")
+        self.reset()
+
+    def reset(self) -> None:
+        self.pressure = self.initial
+        self.time = 0
+        self.commands.clear()
+
+    def advance(self, seconds: float, valve_opening: float = 0,
+                inlet_opening: float = 100) -> None:
+        if not math.isfinite(seconds) or seconds < 0:
+            raise ValueError("El intervalo debe ser finito y no negativo")
+        if self.fixed or seconds == 0:
+            return
+        opening = inlet_opening if inlet_opening < 100 else valve_opening
+        role = "inlet" if inlet_opening < 100 else "outlet"
+        opening = max(0.0, min(100.0, opening))
+        self.commands.append((self.time, opening))
+        cutoff = self.time - self.delay_seconds
+        while len(self.commands) > 1 and self.commands[1][0] <= cutoff:
+            self.commands.pop(0)
+        delayed = (100.0 if role == "inlet" else 0.0) if cutoff < 0 else self.commands[0][1]
+        relief = 1 - delayed / 100 if role == "inlet" else delayed / 100
+        equilibrium = self.target.base_value + (self.relieved.base_value - self.target.base_value) * relief
+        pressure = self.pressure.base_value
+        pressure += (equilibrium - pressure) * -math.expm1(-seconds / self.response_seconds)
+        self.pressure = Quantity(pressure, "Pa").to(self.initial.unit)
+        self.time += seconds
+
+
 @dataclass(frozen=True)
 class ProcessActuator:
     """Vínculo de retorno entre un elemento final y una entrada/salida del proceso."""
@@ -93,7 +144,7 @@ class Process:
     inflow_m3_h: float = 0.0
     outflow_m3_h: float = 0.0
     fixed_fill: bool = False
-    pressure_scenario: GuidedPressureScenario | None = None
+    pressure_scenario: GuidedPressureScenario | FirstOrderPressureResponse | None = None
     relief_element_tag: str = ""
     actuators: list[ProcessActuator] = field(default_factory=list)
     effective_inflow_m3_h: float = field(default=0.0, init=False)
