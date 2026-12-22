@@ -1,0 +1,107 @@
+/* Compact 2D symbol workspace. The diagram remains interactive; only its presentation changes. */
+:root { --sidebar: 216px; --inspector: 318px; }
+.topbar { height: 58px; padding-inline: 17px; box-shadow: none; }
+.app-shell { height: calc(100dvh - 58px); padding: 8px; }
+.brand { font-size: 19px; }
+.brand-mark { width: 30px; height: 30px; }
+.save-indicator { display: none; }
+.project-name { justify-content: flex-start; }
+.top-actions { gap: 5px; }
+.app-shell { grid-template-columns: var(--library-width,var(--sidebar)) var(--library-divider,8px) minmax(240px,1fr) var(--inspector-divider,8px) var(--inspector-width,var(--inspector)); }
+.app-shell > #library-panel { grid-column: 1; }
+.app-shell > [data-resize="sidebar"] { grid-column: 2; }
+.app-shell > .workspace { grid-column: 3; }
+.app-shell > [data-resize="inspector"] { grid-column: 4; }
+.app-shell > #inspector { grid-column: 5; }
+.app-shell.library-collapsed { --library-width: 0px; --library-divider: 0px; }
+.app-shell.inspector-collapsed { --inspector-width: 0px; --inspector-divider: 0px; }
+.app-shell.library-collapsed #library-panel,
+.app-shell.library-collapsed [data-resize="sidebar"],
+.app-shell.inspector-collapsed #inspector,
+.app-shell.inspector-collapsed [data-resize="inspector"] { display: none; }
+.project-menu { position: relative; }
+.project-menu summary { list-style: none; cursor: pointer; }
+.project-menu summary::-webkit-details-marker { display: none; }
+.project-menu summary .ui-icon { width: 14px; height: 14px; transition: transform .15s; }
+.project-menu[open] summary .ui-icon { transform: rotate(180deg); }
+.project-menu-actions { position: absolute; right: 0; top: calc(100% + 7px); width: 162px; padding: 5px; z-index: 20; display: grid; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 30px #101c3426; }
+.project-menu-actions .button { width: 100%; justify-content: flex-start; height: 34px; }
+.sidebar, .inspector { border-radius: 8px; box-shadow: none; }
+.sidebar { padding: 13px 10px 10px; }
+.sidebar-heading { margin-bottom: 12px; padding: 0 4px; }
+.sidebar-heading h1 { font-size: 17px; }
+.sidebar-heading p { font-size: 10px; }
+.component-search { margin-bottom: 12px; min-height: 34px; }
+.library-group { margin-bottom: 10px; }
+.library-group summary { padding: 7px 8px; background: transparent; border-bottom: 1px solid var(--line); border-radius: 0; font-size: 11px; }
+.library-group-items { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; padding-top: 6px; }
+.library-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 74px; height: auto; padding: 6px 3px; text-align: center; border: 1px solid transparent; border-radius: 5px; background: transparent; }
+.library-item { cursor: grab; }
+.library-item:active { cursor: grabbing; }
+.library-item:hover, .library-item:focus-visible { background: var(--subtle); border-color: var(--line); }
+.library-item .library-icon { width: 35px; height: 35px; }
+.library-item .library-icon .ui-icon { width: 34px; height: 34px; stroke-width: 1.65; }
+.library-item b { display: block; font-size: 10px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.library-item small, .library-item .add-mark { display: none; }
+.examples-group .library-group-items { grid-template-columns: 1fr; }
+.scenario-example { width: 100%; margin: 0; font-size: 10px; }
+.local-badge { display: none; }
+.sidebar-bottom { padding-top: 7px; }
+.workspace-bar { min-height: 43px; margin: 0 5px 5px; padding: 5px 8px; }
+.pane-switches { display: flex; align-items: center; gap: 3px; }
+.pane-switch { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 0 8px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); font: 600 11px var(--font-ui); cursor: pointer; white-space: nowrap; }
+.pane-switch .ui-icon { width: 16px; height: 16px; }
+.pane-switch:hover, .pane-switch:focus-visible { border-color: var(--line); background: var(--subtle); }
+.pane-switch[aria-expanded="true"] { background: var(--subtle); color: var(--accent); }
+.workspace-bar .canvas-actions { margin-left: auto; }
+.diagram-legend { min-height: 22px; gap: 12px; margin: 0 7px 2px; font-size: 9px; }
+.legend-line { width: 15px; border-top-width: 2px; }
+.canvas-viewport { background-size: 20px 20px; }
+.canvas-viewport.drop-target { box-shadow: inset 0 0 0 3px var(--accent); }
+.response-panel { margin: 6px 5px 0; flex-basis: 274px; }
+.response-panel.comparison-mode { flex-basis: 314px; }
+.response-heading { min-height: 40px; padding: 5px 10px; }
+.response-heading h2 { font-size: 13px; }
+.response-run-state { font-size: 9px; }
+.response-content { padding-top: 5px; }
+.response-panel.collapsed, .response-panel.collapsed.comparison-mode { flex-basis: 41px; }
+.response-panel.collapsed #response-mode, .response-panel.collapsed .response-signal-picker { display: none; }
+.response-panel.collapsed .response-collapse { margin-left: auto; }
+.response-panel.collapsed .response-heading { min-height: 40px; padding: 4px 10px; }
+.response-metrics { width: 122px; flex-basis: 122px; }
+.workspace .statusbar { height: 23px; }
+
+/* Each object is a P&ID-style symbol, tag and live reading, not an information card. */
+.node, .node:hover, .node.selected { width: 124px; min-height: 122px; padding: 5px 4px 8px; border: 1px solid transparent; border-radius: 5px !important; background: transparent; box-shadow: none; text-align: center; }
+.node:hover { background: color-mix(in srgb,var(--card-accent),transparent 94%); }
+.node.selected { border-color: var(--accent); border-style: dashed; background: color-mix(in srgb,var(--accent),transparent 95%); box-shadow: none; }
+.node.has-diagnostic { border-color: transparent !important; }
+.node.has-diagnostic.selected { border-color: #c93843 !important; }
+.node.has-diagnostic .node-icon { outline: 2px solid #c93843; outline-offset: 4px; }
+.node-header { display: flex; flex-direction: column; align-items: center; gap: 0; width: 100%; height: auto; min-height: 86px; padding: 0 12px; border: 0; border-radius: 0; background: none; }
+.node-icon, .node.process .node-icon, .node.variable .node-icon, .node.instrument .node-icon, .node.controller .node-icon, .node.final .node-icon { display: grid; place-items: center; flex: 0 0 58px; width: 68px; height: 58px; border: 0; border-radius: 0; background: transparent !important; color: var(--card-accent); }
+.node-icon .ui-icon { width: 46px; height: 46px; stroke-width: 1.6; }
+.node-icon .diagram-symbol { width: 82px; height: 54px; }
+.node.variable .node-icon .ui-icon, .node.instrument .node-icon .ui-icon { width: 41px; height: 41px; padding: 6px; border: 2px solid currentColor; border-radius: 50%; }
+.node.controller .node-icon .ui-icon { width: 43px; height: 43px; padding: 5px; border: 2px solid currentColor; border-radius: 50%; }
+.node-title { flex: none; width: 100%; margin-top: 1px; }
+.node-title strong { display: block; color: var(--ink); font: 750 12px var(--font-ui); letter-spacing: .1px; }
+.node-title small { display: none; }
+.node-body { width: 100%; padding: 1px 0 0; }
+.node-visual { display: none !important; }
+.node-value { margin: 0; color: var(--card-accent); font: 650 11px var(--font-ui); letter-spacing: 0; white-space: nowrap; }
+.node.process.variables-mode .node-value { display: block; }
+.node-value small { font-size: 10px; }
+.node-more { position: absolute; top: 2px; right: 1px; width: 24px; height: 24px; padding: 0; color: var(--muted); font-size: 16px; line-height: 20px; border-radius: 4px; }
+.node-more:hover { background: var(--surface); color: var(--accent); }
+.node-warning { position: absolute; top: 0; left: 0; z-index: 2; }
+.port { background: var(--surface); }
+.port.top { top: -7px; }.port.bottom { bottom: -7px; }
+.port.left { left: -7px; }.port.right { right: -7px; }
+.inspector-empty { padding: 22px 18px; }
+.inspector-empty h2 { margin: 10px 0 5px; font-size: 15px; }
+.inspector-empty p { font-size: 12px; }
+body[data-theme="dark"] .node:hover { background: color-mix(in srgb,var(--card-accent),transparent 91%); }
+@media (max-width: 1100px) { :root { --sidebar: 190px; --inspector: 300px; } .diagram-legend .model-notice { display: none; } }
+@container (max-width: 670px) { .response-panel.comparison-mode { flex-basis: 320px; } }
+@container (max-width: 500px) { .pane-switch-label { display: none; } .pane-switch { width: 32px; padding: 0; } .response-run-state { display: none; } }

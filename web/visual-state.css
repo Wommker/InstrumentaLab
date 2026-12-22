@@ -1,0 +1,70 @@
+/* Visual states are derived from the existing simulation; animation never changes its values. */
+.node, .node:hover, .node.selected { height: 140px; min-height: 140px; }
+.node-body { min-height: 34px; }
+.node-state-readout { height: 15px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #627b89; font: 600 9px/15px 'DM Sans',sans-serif; }
+.node.is-active .node-state-readout { color: #176a30; }
+.node.has-flow .node-state-readout { color: #17749b; }
+.node.controller.is-active .node-state-readout { color: #76548b; }
+.node.instrument.is-active .pid-gauge, .node.instrument.is-active .pid-dot { stroke: #17835d; }
+.node.instrument.is-active .pid-dot { fill: #17835d; }
+.pid-liquid-level, .pid-line-fill { fill: #a9d5e8; stroke: none; }
+.pid-liquid-level { transform-box: fill-box; transform-origin: 50% 100%; transform: scaleY(var(--fill-ratio,0)); }
+.pid-line-fill { transform-box: fill-box; transform-origin: 0 50%; transform: scaleX(var(--fill-ratio,0)); }
+.node.process:not(.volume-mode) .pid-liquid-level, .node.process:not(.volume-mode) .pid-line-fill { display: none; }
+.pid-flow-stream { opacity: 0; stroke: #158cb4; stroke-width: 3; stroke-dasharray: 5 4; }
+.node.has-flow .pid-flow-stream { opacity: 1; }
+.pid-needle { stroke: #b33438; stroke-width: 3; transform-box: view-box; transform-origin: 46px 32px; transform: rotate(var(--needle-angle,-65deg)); }
+.pid-switch-blade { transform-box: view-box; transform-origin: 36px 39px; }
+.node.instrument.is-active .pid-switch-blade { transform: rotate(27deg); stroke: #17835d; stroke-width: 3; }
+.pid-valve-stem { transform: translateY(var(--valve-lift,0px)); }
+.pid-plc-led { fill: #fff; stroke: #6e5790; }
+.node.controller.is-active .pid-plc-led { fill: #42b87e; stroke: #17835d; }
+.edge.live-signal:not(.invalid) { opacity: 1; }
+.edge.electrical:not(.live-signal), .edge.wireless:not(.live-signal) { opacity: .45; }
+body[data-visual-level="animated"] .pid-liquid-level,
+body[data-visual-level="animated"] .pid-line-fill,
+body[data-visual-level="animated"] .pid-needle,
+body[data-visual-level="animated"] .pid-valve-stem { transition: transform .26s linear; }
+body[data-visual-level="animated"] .pid-switch-blade { transition: transform .2s ease-out; }
+body[data-visual-level="animated"] .node.has-flow .pid-flow-stream { animation: flow-pulse .8s linear infinite; }
+body[data-visual-level="animated"] .edge.live-signal:is(.electrical,.wireless,.pneumatic),
+body[data-visual-level="animated"] .edge.hydraulic.flowing { animation: signal-travel .9s linear infinite; }
+body[data-visual-level="animated"] .edge.hydraulic.flowing { stroke-dasharray: 9 6; }
+@keyframes signal-travel { to { stroke-dashoffset: -30; } }
+@keyframes flow-pulse { to { stroke-dashoffset: -18; } }
+@media (prefers-reduced-motion: reduce) {
+  body[data-visual-level="animated"] .pid-liquid-level,
+  body[data-visual-level="animated"] .pid-line-fill,
+  body[data-visual-level="animated"] .pid-needle,
+  body[data-visual-level="animated"] .pid-valve-stem { transition: none; }
+  body[data-visual-level="animated"] .pid-switch-blade { transition: none; }
+  body[data-visual-level="animated"] .node.has-flow .pid-flow-stream,
+  body[data-visual-level="animated"] .edge.live-signal,
+  body[data-visual-level="animated"] .edge.hydraulic.flowing { animation: none; }
+}
+.project-settings-dialog { padding: 0; width: min(440px,calc(100% - 28px)); background: var(--surface,#fff); color: var(--ink); }
+.project-settings-dialog h2 { margin: 0 0 7px; }
+.project-settings-dialog p { font-size: 12px; line-height: 1.5; }
+.project-settings-dialog .visual-choice { display: flex; align-items: flex-start; gap: 11px; margin: 9px 0; padding: 11px; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
+.visual-choice:has(input:checked) { border-color: var(--accent); background: var(--subtle); }
+.project-settings-dialog .visual-choice input { width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent); }
+.project-settings-dialog .visual-choice b, .project-settings-dialog .visual-choice small { display: block; }
+.project-settings-dialog .visual-choice b { color: var(--ink); font-size: 13px; }
+.project-settings-dialog .visual-choice small { color: var(--muted); font-size: 11px; line-height: 1.4; margin-top: 3px; }
+.project-settings-dialog .visual-assumption { margin: 10px 0; color: var(--muted); }
+.plc-section > p { margin: 0 0 10px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.plc-input-summary { padding: 9px; margin-bottom: 12px; border: 1px solid var(--line); color: var(--ink); font-size: 11px; }
+.plc-output { padding: 11px 0 15px; border-top: 1px solid var(--line); }
+.plc-output-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; font-size: 13px; }
+.plc-output-heading span { padding: 3px 6px; background: var(--subtle); color: var(--accent); font-size: 10px; }
+.plc-output label, .plc-condition label { display: block; color: var(--muted); font-size: 10px; }
+.plc-output select, .plc-output input { display: block; width: 100%; min-width: 0; height: 32px; margin-top: 4px; padding: 4px 7px; border: 1px solid var(--line); border-radius: 3px; background: var(--surface,#fff); color: var(--ink); font: 11px 'DM Sans',sans-serif; }
+.plc-condition { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 24px; gap: 5px; align-items: end; margin: 10px 0; }
+.plc-condition:has(label) { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 59px 24px; }
+.plc-condition label { font-size: 9px; }
+.plc-condition button { height: 32px; border: 0; background: transparent; color: #b64b50; font-size: 18px; cursor: pointer; }
+.plc-conditions > p { font-size: 10px; color: var(--muted); }
+.plc-currents { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+body[data-theme="dark"] .node-state-readout { color: #a8c2d3; }
+body[data-theme="dark"] .node.is-active .node-state-readout { color: #90d4a5; }
+body[data-theme="dark"] .pid-liquid-level, body[data-theme="dark"] .pid-line-fill { fill: #397397; }
