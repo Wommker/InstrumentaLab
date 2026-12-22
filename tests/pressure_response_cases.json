@@ -1,0 +1,19 @@
+{
+  "description": "Contrato compartido JS/Python: presión de ensayo, 0.25 s por paso, salida abierta entre pasos 9 y 24",
+  "initial": 100,
+  "target": 500,
+  "relieved": 120,
+  "responseSeconds": 5,
+  "delaySeconds": 1.5,
+  "unit": "kPa",
+  "stepSeconds": 0.25,
+  "openingSegments": [[8, 0], [16, 100], [8, 0]],
+  "checkpoints": {
+    "1": 119.5082301997144,
+    "8": 231.87198158574427,
+    "14": 301.36587848343623,
+    "15": 292.52056021386545,
+    "24": 230.0039659259199,
+    "32": 229.8996446499009
+  }
+}

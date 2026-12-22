@@ -1,9 +1,11 @@
 import math
+import json
+from pathlib import Path
 import unittest
 
 from instrumentalab import (
     Alarm, AlarmState, Connection, ControlLoop, Controller, FinalControlElement,
-    GuidedPressureScenario, PressureThresholdControl, ProcessActuator,
+    FirstOrderPressureResponse, GuidedPressureScenario, PressureThresholdControl, ProcessActuator,
     ProcessLine, ProcessVariable, Quantity, Sensor, SpokenRule, Switch, Tank,
     Transmitter, UnitError,
 )
@@ -12,6 +14,35 @@ from instrumentalab.signals import Quality
 
 
 class InstrumentationTests(unittest.TestCase):
+    def test_pressure_response_contract_matches_web(self):
+        fixture = json.loads((Path(__file__).parent / 'pressure_response_cases.json').read_text())
+        unit = fixture['unit']
+        model = FirstOrderPressureResponse(
+            Quantity(fixture['initial'], unit), Quantity(fixture['target'], unit),
+            Quantity(fixture['relieved'], unit), fixture['responseSeconds'], fixture['delaySeconds'])
+        index = 0
+        for count, opening in fixture['openingSegments']:
+            for _ in range(count):
+                index += 1
+                model.advance(fixture['stepSeconds'], opening)
+                if str(index) in fixture['checkpoints']:
+                    self.assertAlmostEqual(model.pressure.value, fixture['checkpoints'][str(index)], places=9)
+        model.reset()
+        self.assertEqual(model.pressure.value, 100)
+        self.assertEqual(model.time, 0)
+        line = ProcessLine('PL-RESPONSE', pressure_scenario=model)
+        line.add_variable(ProcessVariable('P-RESPONSE', 'Presión', 'pressure',
+                                          follow_process_pressure=True))
+        loop = ControlLoop('L-RESPONSE')
+        loop.add_process(line)
+        line.advance(fixture['stepSeconds'])
+        line.publish_state(loop.board, fixture['stepSeconds'])
+        self.assertAlmostEqual(loop.board.view('process:P-RESPONSE', unit).value,
+                               fixture['checkpoints']['1'], places=9)
+        with self.assertRaises(ValueError):
+            FirstOrderPressureResponse(Quantity(100, unit), Quantity(500, unit),
+                                       Quantity(120, unit), 0)
+
     def tank_loop(self):
         loop = ControlLoop("L-101")
         tank = Tank("TK-101")

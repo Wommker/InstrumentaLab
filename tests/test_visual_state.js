@@ -1,0 +1,18 @@
+'use strict';
+const assert=require('node:assert/strict');
+const visual=require('../web/visual-state.js');
+assert.equal(visual.fillRatio(40),.4);
+assert.equal(visual.fillRatio(140),1);
+assert.equal(visual.fillRatio(-10),0);
+assert.equal(visual.needleAngle(visual.normalizedRatio(250,0,500)),0);
+assert.equal(visual.needleAngle(visual.normalizedRatio(0,0,500)),-65);
+assert.equal(visual.needleAngle(visual.normalizedRatio(500,0,500)),65);
+assert.equal(visual.normalizedRatio(10,10,10),null);
+assert.equal(visual.valveLift(0),0);
+assert.equal(visual.valveLift(50),-4);
+assert.equal(visual.valveLift(100),-8);
+assert.equal(visual.valveGateLift(0),0);
+assert.equal(visual.valveGateLift(100),-19);
+assert.equal(visual.hasFlow({value:0,unit:'m³/h'}),false);
+assert.equal(visual.hasFlow({value:3,unit:'m³/h'}),true);
+console.log('Estados visuales: llenado, aguja, vástago y flujo configurado correctos.');
