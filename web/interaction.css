@@ -1,0 +1,22 @@
+/* El lienzo se desplaza desde el fondo; los símbolos y puertos conservan sus gestos. */
+.canvas-viewport { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.canvas-viewport.panning, .canvas-viewport.panning * { cursor: grabbing !important; }
+.canvas, .node, .diagram-symbol { user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.node-header, .port { touch-action: none; }
+.route-explainer { display: grid; gap: 5px; padding: 10px; margin-bottom: 12px; border: 1px solid var(--line); background: var(--subtle); color: var(--ink); font-size: 11px; line-height: 1.4; }
+.route-explainer span { color: var(--muted); }
+.loop-flow-map { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; margin: 12px 0; }
+.loop-flow-map span { min-width: 0; padding: 8px 5px; border: 1px solid var(--line); background: var(--subtle); text-align: center; font: 700 10px/1.4 var(--font-ui); color: var(--ink); }
+.loop-flow-map small { display: block; font-weight: 400; color: var(--muted); }
+.loop-chain { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 3px; margin: 8px 0; }
+.loop-chain span { min-width: 0; padding: 5px 3px; border: 1px solid var(--line); color: var(--ink); font: 700 10px/1.25 var(--font-ui); text-align: center; overflow-wrap: anywhere; }
+.loop-chain small { display: block; color: var(--muted); font-weight: 400; }
+.loop-fluid-note { color: var(--accent) !important; }
+.loop-form-step { margin: 13px 0 0; padding: 11px; border: 1px solid var(--line); }
+.loop-form-step h3 { margin: 0 0 9px; font-size: 12px; color: var(--ink); }
+.loop-form-step p { margin: 7px 0 0; }
+#loop-fluid-source-field[hidden] { display: none !important; }
+.visual-mode-toggle { white-space: nowrap; font-size: 11px; color: var(--accent) !important; }
+.visual-mode-toggle[aria-pressed="true"] { background: var(--subtle); }
+@media (max-width: 1100px) { .project-context { display: none; } }
+@media (max-width: 580px) { .loop-flow-map { grid-template-columns: repeat(2,minmax(0,1fr)); } }

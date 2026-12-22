@@ -17,6 +17,8 @@
 .pid-switch-blade { transform-box: view-box; transform-origin: 36px 39px; }
 .node.instrument.is-active .pid-switch-blade { transform: rotate(27deg); stroke: #17835d; stroke-width: 3; }
 .pid-valve-stem { transform: translateY(var(--valve-lift,0px)); }
+.pid-valve-gate { transform: translateY(var(--gate-lift,0px)); stroke: #c16458; stroke-width: 4; }
+.node.final.is-active .pid-valve-gate { stroke: #18855d; }
 .pid-plc-led { fill: #fff; stroke: #6e5790; }
 .node.controller.is-active .pid-plc-led { fill: #42b87e; stroke: #17835d; }
 .edge.live-signal:not(.invalid) { opacity: 1; }
@@ -25,6 +27,7 @@ body[data-visual-level="animated"] .pid-liquid-level,
 body[data-visual-level="animated"] .pid-line-fill,
 body[data-visual-level="animated"] .pid-needle,
 body[data-visual-level="animated"] .pid-valve-stem { transition: transform .26s linear; }
+body[data-visual-level="animated"] .pid-valve-gate { transition: transform .48s ease-in-out,stroke .25s linear; }
 body[data-visual-level="animated"] .pid-switch-blade { transition: transform .2s ease-out; }
 body[data-visual-level="animated"] .node.has-flow .pid-flow-stream { animation: flow-pulse .8s linear infinite; }
 body[data-visual-level="animated"] .edge.live-signal:is(.electrical,.wireless,.pneumatic),
@@ -37,6 +40,7 @@ body[data-visual-level="animated"] .edge.hydraulic.flowing { stroke-dasharray: 9
   body[data-visual-level="animated"] .pid-line-fill,
   body[data-visual-level="animated"] .pid-needle,
   body[data-visual-level="animated"] .pid-valve-stem { transition: none; }
+  body[data-visual-level="animated"] .pid-valve-gate { transition: none; }
   body[data-visual-level="animated"] .pid-switch-blade { transition: none; }
   body[data-visual-level="animated"] .node.has-flow .pid-flow-stream,
   body[data-visual-level="animated"] .edge.live-signal,

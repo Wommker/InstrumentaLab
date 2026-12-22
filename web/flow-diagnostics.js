@@ -4,6 +4,7 @@
   const {baseMagnitude}=globalThis.InstrumentaSimulation || require('./simulation.js');
   const expectedMediums={
     'process>instrument':['hydraulic','pneumatic','mechanical'],
+    'process>final':['hydraulic'],
     'instrument>instrument':['electrical','wireless','pneumatic'],
     'instrument>process':['hydraulic'],
     'instrument>controller':['electrical','wireless','pneumatic'],
@@ -32,11 +33,18 @@
         if(to.kind==='controller'&&!(from.kind==='instrument'&&(
           ['transmitter','sensor_transmitter'].includes(from.instrumentType)||to.controlMode==='plc'&&from.instrumentType==='switch')))
           add('not-current',to.controlMode==='plc'?`${to.tag} recibe transmisores en mA o switches eléctricos ON/OFF.`:`${to.tag} necesita 4–20 mA de un transmisor.`,to.id,edge.id);
-        if(to.kind==='final'&&from.kind!=='controller')add('not-control-output',`${to.tag} necesita la salida de un controlador.`,to.id,edge.id);
-        if(from.kind==='final'&&to.kind==='process'&&!to.variables?.some(variable=>variable.trendMode==='response')&&!from.processActions?.some(action=>action.processId===to.id))add('missing-action',`${from.tag} está conectada a ${to.tag}, pero no tiene una acción configurada para ese objeto.`,from.id,edge.id);
+        if(to.kind==='final'&&from.kind!=='controller'&&!(from.kind==='process'&&edge.medium==='hydraulic'))add('not-control-output',`${to.tag} necesita la salida de un controlador.`,to.id,edge.id);
+        if(from.kind==='final'&&to.kind==='process'&&edge.medium==='mechanical'&&!to.variables?.some(variable=>variable.trendMode==='response')&&!from.processActions?.some(action=>action.processId===to.id))add('missing-action',`${from.tag} está conectada a ${to.tag}, pero no tiene una acción configurada para ese objeto.`,from.id,edge.id);
+        if(from.kind==='process'&&to.kind==='final'&&edge.medium==='hydraulic'&&from.simulationMode!=='volume'&&!from.variables?.some(variable=>variable.trendMode==='response')&&!from.processActions?.some(action=>action.processId===from.id))add('missing-action',`${to.tag} controla la salida de ${from.tag}, pero no hay balance ni respuesta de presión configurada.`,to.id,edge.id);
       }
       for(const node of this.state.nodes){
-        if(['instrument','controller','final'].includes(node.kind)&&!node.fixed&&!this.state.edges.some(edge=>edge.to===node.id))add('no-source',`${node.tag} no tiene señal de origen; conecta un símbolo o fuerza un valor de prueba.`,node.id);
+        if(node.kind==='final'){
+          const sources=this.state.edges.filter(edge=>edge.medium==='hydraulic'&&edge.to===node.id&&nodes.get(edge.from)?.kind==='process');
+          const destinations=this.state.edges.filter(edge=>edge.medium==='hydraulic'&&edge.from===node.id&&nodes.get(edge.to)?.kind==='process');
+          if(sources.length>1||destinations.length>1)add('fluid-route-ambiguous',`${node.tag}: usa un origen y un destino hidráulico como máximo.`,node.id);
+          if(sources.some(source=>destinations.some(destination=>destination.to===source.from)))add('fluid-route-cycle',`${node.tag}: el origen y destino del fluido no pueden ser el mismo equipo.`,node.id);
+        }
+        if(['instrument','controller','final'].includes(node.kind)&&!node.fixed&&!this.state.edges.some(edge=>edge.to===node.id&&(node.kind!=='final'||nodes.get(edge.from)?.kind==='controller')))add('no-source',`${node.tag} no tiene señal de origen; conecta un símbolo o fuerza un valor de prueba.`,node.id);
         if(node.kind==='instrument'&&['transmitter','sensor_transmitter'].includes(node.instrumentType)){
           const low=Number(node.calibrationInputLow),high=Number(node.calibrationInputHigh),outLow=Number(node.calibrationOutputLow),outHigh=Number(node.calibrationOutputHigh);
           if(![low,high,outLow,outHigh].every(Number.isFinite)||!(high>low)||!(outHigh>outLow))add('calibration-range',`${node.tag}: la calibración requiere máximos mayores que mínimos y valores finitos.`,node.id);
@@ -70,7 +78,12 @@
           if(variable.type!=='pressure'||![variable.startValue,variable.targetValue,variable.reliefValue,variable.responseSeconds,variable.delaySeconds].every(value=>Number.isFinite(Number(value)))||!(Number(variable.responseSeconds)>0)||Number(variable.delaySeconds)<0)add('pressure-model',`${node.tag} · ${variable.tag}: revisa presión inicial, objetivos, constante de tiempo y demora.`,node.id);
         }
         if(node.kind==='process'&&node.variables?.some(variable=>variable.trendMode==='response')){
-          const roles=new Set(this.state.edges.filter(edge=>edge.to===node.id).map(edge=>nodes.get(edge.from)).filter(source=>source?.kind==='final').map(source=>source.processRole||'outlet'));
+          const roles=new Set(this.state.edges.flatMap(edge=>{
+            const source=nodes.get(edge.from),target=nodes.get(edge.to);
+            if(source?.kind==='final'&&target?.id===node.id)return [edge.medium==='hydraulic'?'inlet':source.processRole||'outlet'];
+            if(source?.id===node.id&&target?.kind==='final'&&edge.medium==='hydraulic')return ['outlet'];
+            return [];
+          }));
           if(roles.size>1)add('pressure-model-actuators',`${node.tag}: el modelo gradual admite una sola función de válvula (entrada o salida) por variable.`,node.id);
         }
       }

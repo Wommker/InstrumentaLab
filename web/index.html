@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./workflow.css">
   <link rel="stylesheet" href="./pid-theme.css">
   <link rel="stylesheet" href="./visual-state.css">
+  <link rel="stylesheet" href="./interaction.css">
 </head>
 <body>
   <header class="topbar">
@@ -24,6 +25,7 @@
         <button class="button quiet" id="import-button"><span data-ui-icon="upload"></span>Importar</button>
         <button class="button quiet" id="project-settings-button" type="button">◉ Visualización</button>
       </div></details>
+      <button class="button quiet visual-mode-toggle" id="visual-mode-toggle" type="button" aria-pressed="false" title="Alternar animaciones del diagrama">Animación: no</button>
       <button class="button quiet theme-toggle" id="theme-toggle" type="button" aria-label="Activar modo oscuro" title="Cambiar tema">◐</button>
       <button id="simulate" class="button simulate"><span data-ui-icon="play"></span>Simular</button>
       <input id="import-file" type="file" accept="application/json" hidden>
@@ -57,9 +59,9 @@
     <section class="workspace">
       <div class="workspace-bar"><div class="pane-switches" aria-label="Mostrar u ocultar paneles"><button id="loop-guide-toggle" class="pane-switch loop-guide-toggle" type="button" aria-controls="loop-guide-panel" aria-expanded="false">Lazos</button><button id="toggle-library" class="pane-switch" type="button" aria-controls="library-panel" aria-expanded="true" title="Minimizar símbolos"><span data-ui-icon="process"></span><span class="pane-switch-label">Símbolos</span></button><button id="toggle-inspector" class="pane-switch" type="button" aria-controls="inspector" aria-expanded="false" title="Mostrar propiedades"><span data-ui-icon="controller"></span><span class="pane-switch-label">Propiedades</span></button></div><div class="canvas-actions"><button id="undo-edit" class="icon-button" type="button" title="Deshacer edición (Ctrl+Z)" aria-label="Deshacer edición" disabled>↶</button><button id="redo-edit" class="icon-button" type="button" title="Rehacer edición (Ctrl+Mayús+Z)" aria-label="Rehacer edición" disabled>↷</button><button id="zoom-out" class="icon-button" title="Alejar" aria-label="Alejar">−</button><span id="zoom-label">100%</span><button id="zoom-in" class="icon-button" title="Acercar" aria-label="Acercar">+</button><span class="toolbar-divider"></span><button id="fit-canvas" class="button quiet small"><span data-ui-icon="expand"></span>Ajustar</button><button id="step-simulation" class="button quiet small" type="button" title="Avanzar un paso de 0,25 segundos simulados">Paso 0,25 s</button><button id="reset-scenario" class="button quiet small" title="Reiniciar escenario y reloj"><span data-ui-icon="reset"></span>Reiniciar</button></div></div>
       <section id="loop-guide-panel" class="loop-guide-panel" aria-label="Lazos del diagrama" hidden></section>
-      <div class="diagram-legend" aria-label="Leyenda de conexiones"><span><i class="legend-line hydraulic"></i>Toma de proceso</span><span><i class="legend-line electrical"></i>Señal eléctrica →</span><span><i class="legend-line mechanical"></i>Acción mecánica →</span><span class="model-notice">Modelo didáctico · no predicción física</span></div>
+      <div class="diagram-legend" aria-label="Leyenda de conexiones"><span><i class="legend-line hydraulic"></i>Proceso / fluido →</span><span><i class="legend-line electrical"></i>Señal eléctrica →</span><span><i class="legend-line mechanical"></i>Acción mecánica →</span><span>Arrastra el fondo para moverte</span><span class="model-notice">Modelo didáctico · no predicción física</span></div>
       <section class="diagnostics-panel" id="diagnostics-panel" aria-label="Diagnósticos del diagrama" hidden><button class="diagnostics-toggle" id="diagnostics-toggle" type="button" aria-expanded="false"></button><div class="diagnostics-list" id="diagnostics-list" hidden></div></section>
-      <div class="canvas-viewport" id="viewport">
+      <div class="canvas-viewport" id="viewport" aria-label="Lienzo: arrastra el fondo para desplazarte">
         <div class="canvas" id="canvas">
           <svg class="connections" id="connections" aria-label="Conexiones entre símbolos"></svg>
           <div class="canvas-hint" id="canvas-hint"><span>＋</span><b>Crea un lazo de control</b><small>Conecta arrastrando entre puntos de cualquier lado.</small></div>
@@ -99,20 +101,26 @@
     </aside>
   </main>
   <div class="toast" id="toast" role="status"></div>
-  <dialog id="connection-dialog" class="connection-dialog"><form method="dialog"><div class="dialog-mark">↗</div><h2>Crear conexión</h2><p id="connection-route">Origen → destino</p><div id="connection-variable-group" hidden><label for="connection-variable">Variable del objeto</label><select id="connection-variable"></select></div><label for="connection-medium">Medio de conexión</label><select id="connection-medium"><option value="electrical">Eléctrica</option><option value="hydraulic">Hidráulica</option><option value="pneumatic">Neumática</option><option value="mechanical">Mecánica</option><option value="wireless">Inalámbrica</option></select><div class="dialog-actions"><button class="button quiet" value="cancel">Cancelar</button><button class="button primary" id="confirm-connection" value="connect">Conectar</button></div></form></dialog>
+  <dialog id="connection-dialog" class="connection-dialog"><form method="dialog"><div class="dialog-mark">↗</div><h2>Crear conexión</h2><p id="connection-route">Origen → destino</p><p id="connection-hint"></p><div id="connection-variable-group" hidden><label for="connection-variable">Variable del objeto</label><select id="connection-variable"></select></div><label for="connection-medium">Medio de conexión</label><select id="connection-medium"><option value="electrical">Eléctrica</option><option value="hydraulic">Hidráulica</option><option value="pneumatic">Neumática</option><option value="mechanical">Mecánica</option><option value="wireless">Inalámbrica</option></select><div class="dialog-actions"><button class="button quiet" value="cancel">Cancelar</button><button class="button primary" id="confirm-connection" value="connect">Conectar</button></div></form></dialog>
   <dialog id="project-settings-dialog" class="connection-dialog project-settings-dialog"><form method="dialog"><h2>Visualización del proyecto</h2><p>Los dos niveles usan los mismos valores del simulador; solo cambia su presentación.</p><label class="visual-choice"><input type="radio" name="visualLevel" value="state"><span><b>Nivel 1 · Estado</b><small>Porcentaje, agujas, válvulas y señales actualizados sin animación.</small></span></label><label class="visual-choice"><input type="radio" name="visualLevel" value="animated"><span><b>Nivel 2 · Animado</b><small>Transiciones de instrumentos, llenado y señales activas en movimiento.</small></span></label><p class="visual-assumption">El movimiento representa actividad de la simulación; no predice caudal ni desplazamientos físicos.</p><div class="dialog-actions"><button class="button primary" value="close">Cerrar</button></div></form></dialog>
   <dialog id="new-loop-dialog" class="new-loop-dialog">
     <form id="new-loop-form">
       <h2>Crear lazo de presión</h2>
-      <p>Elige el equipo y la respuesta deseada. Luego podrás editar cada símbolo.</p>
-      <div class="guide-fields">
+      <p>El asistente crea las cuatro piezas y sus señales. Después podrás moverlas y ajustar cada una.</p>
+      <div class="loop-flow-map" aria-label="Recorrido del lazo"><span>① Equipo<small>Contiene presión</small></span><span>② Transmisor<small>Mide y envía mA</small></span><span>③ Controlador<small>Decide con mA</small></span><span>④ Válvula<small>Abre o cierra</small></span></div>
+      <section class="loop-form-step"><h3>1 · Equipo y variable que se medirá</h3><div class="guide-fields">
         <label>Nombre del lazo<input name="loopName" value="Control de presión alta" required maxlength="60"></label>
         <label>Equipo<select name="subtype"><option value="Línea de proceso">Tubería / línea</option><option value="Tanque">Tanque</option></select></label>
         <label>Etiqueta del equipo<input name="equipmentTag" value="PL-102" required maxlength="30"></label>
-        <label>Cuando sube la presión<select name="role"><option value="outlet">Abrir descarga</option><option value="inlet">Cerrar alimentación</option></select></label>
-      </div>
+      </div><p>Se crea una presión P, un transmisor PT y un controlador PIC conectados en ese orden.</p></section>
+      <section class="loop-form-step"><h3>2 · Fluido y válvula que actuará</h3><div class="guide-fields">
+        <label>Cuando sube la presión<select name="role"><option value="outlet">Abrir la salida del equipo</option><option value="inlet">Cerrar la entrada del equipo</option></select></label>
+        <label>Válvula del lazo<select name="valveChoice"><option value="">Crear una válvula nueva</option></select></label>
+        <label>Aspecto de la válvula<select name="valveStyle"><option value="classic">Compuerta</option><option value="alternate">Globo</option></select></label>
+        <label id="loop-fluid-source-field" hidden>Origen del fluido de entrada<select name="fluidSource"><option value="">Alimentación externa</option></select></label>
+      </div><p id="loop-fluid-explanation">El fluido sale del equipo creado y atraviesa la válvula. La flecha hidráulica mostrará esa dirección.</p></section>
       <details class="guide-advanced">
-        <summary>Valores de presión y umbrales</summary>
+        <summary>3 · Presión y umbrales de prueba</summary>
         <p>Opcional. Estos valores definen un ensayo de respuesta gradual; no predicen la presión física de una instalación.</p>
         <div class="guide-fields">
           <label>Unidad<select name="unit"><option value="kPa">kPa</option><option value="psi">psi</option><option value="bar">bar</option></select></label>
@@ -127,6 +135,7 @@
     </form>
   </dialog>
   <script src="./simulation.js" defer></script>
+  <script src="./flow-routing.js" defer></script>
   <script src="./plc.js" defer></script>
   <script src="./visual-state.js" defer></script>
   <script src="./diagram-migration.js" defer></script>

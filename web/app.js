@@ -27,6 +27,7 @@
   const {analyzeLoops,transitionEvents}=globalThis.InstrumentaWorkflow;
   const {createOutput,createCondition,evaluateOutput}=globalThis.InstrumentaPLC;
   const visual=globalThis.InstrumentaVisualState;
+  const flowRouting=globalThis.InstrumentaFlowRouting;
   const defaultState = () => {
     const nodes = [
       {id:'pipe-demo',kind:'process',subtype:'Línea de proceso',tag:'PL-101',name:'Línea de proceso',x:60,y:170,
@@ -46,7 +47,7 @@
       {id:'e4',from:'pic-demo',to:'pcv-demo',fromSide:'left',toSide:'right',medium:'electrical'},
       {id:'e5',from:'pcv-demo',to:'pipe-demo',fromSide:'left',toSide:'bottom',medium:'mechanical'}
     ];
-    return {nodes,edges,elapsedSeconds:0,visualLevel:'state'};
+    return {nodes,edges,elapsedSeconds:0,visualLevel:'animated'};
   };
   let state = loadState();
   const responseChart = new globalThis.InstrumentaResponse.ResponseChart(document.querySelector('#response-panel'), responseSources, comparisonSources);
@@ -59,6 +60,7 @@
   let saveTimer;
   let toastTimer;
   let drag = null;
+  let pan = null;
   let recentlyDragged = {id:null,at:0};
   let connectionDrag = null;
   let simulationTimer = null;
@@ -237,6 +239,9 @@
   function nodeById(id) { return state.nodes.find(node => node.id === id); }
   function edgesIn(id) { return state.edges.filter(edge => edge.to === id); }
   function edgesOut(id) { return state.edges.filter(edge => edge.from === id); }
+  function controlledProcesses(final){
+    return state.nodes.filter(node=>node.kind==='process'&&flowRouting.valveRoles(state,node.id).some(item=>item.valve.id===final.id));
+  }
   function restoreEdit(direction) {
     const source=direction==='undo'?editHistory.past:editHistory.future;
     const target=direction==='undo'?editHistory.future:editHistory.past;
@@ -361,7 +366,7 @@
       return new CurrentController(node).evaluate(incoming);
     }
     if (node.kind === 'final') {
-      const source = edgesIn(node.id).map(edge => nodeById(edge.from)).find(Boolean);
+      const source = edgesIn(node.id).map(edge => nodeById(edge.from)).find(item=>item?.kind==='controller');
       const incoming = source?.kind==='controller'&&source.controlMode==='plc'&&!source.fixed
         ? plcOutput(source,node.id,seen):source?valueOf(source,seen):null;
       return new ValveActuator().position(incoming);
@@ -408,13 +413,11 @@
   }
   function processControlInputs(process) {
     const result={inletOpening:100,outletOpening:0,inletConnected:false,outletConnected:false};
-    for(const edge of edgesIn(process.id)) {
-      const actuator=nodeById(edge.from);
-      if(actuator?.kind!=='final')continue;
+    for(const {valve:actuator,role} of flowRouting.valveRoles(state,process.id)) {
       const position=valueOf(actuator);
       if(!position || !Number.isFinite(position.value))continue;
       const opening=Math.max(0,Math.min(100,Number(position.value)));
-      if(actuator.processRole==='inlet') {
+      if(role==='inlet') {
         result.inletConnected=true;
         result.inletOpening=Math.min(result.inletOpening,opening);
       } else {
@@ -451,8 +454,12 @@
       }
       return node.controlMode === 'on_off' ? 'Decisión ON/OFF desde mA' : 'Escalado de corriente mA → mA';
     }
-    const dynamic=edgesOut(node.id).map(edge=>nodeById(edge.to)).some(process=>process?.variables?.some(variable=>variable.trendMode==='response'));
-    return dynamic?`${node.processRole==='inlet'?'Entrada':'Descarga'} · presión gradual`:`${node.processRole==='inlet'?'Válvula de entrada':'Válvula de salida'} · ${(node.processActions||[]).length} acciones`;
+    const processes=controlledProcesses(node);
+    const dynamic=processes.some(process=>process.variables?.some(variable=>variable.trendMode==='response'));
+    const links=flowRouting.fluidLinks(state,node.id);
+    const role=links.sources.length&&links.destinations.length?'transfer':links.sources.length?'outlet':links.destinations.length?'inlet':node.processRole||'outlet';
+    const position=role==='transfer'?'Transferencia':role==='inlet'?'Entrada':'Descarga';
+    return dynamic?`${position} · presión gradual`:`${position} · ${(node.processActions||[]).length} acciones`;
   }
   function currentValue(node) {
     return valueOf(node);
@@ -460,23 +467,40 @@
   function typeLabel(type) {
     return ({pressure:'Presión',temperature:'Temperatura',flow:'Caudal',level:'Nivel'})[String(type||'').replace(/^switch_/,'')]||'Variable';
   }
+  function visualStyles(node){
+    if(node.kind==='process')return node.subtype==='Línea de proceso'?[['classic','Tubería recta'],['alternate','Tubería con codo']]:[['classic','Tanque vertical'],['alternate','Tanque horizontal']];
+    if(node.kind==='instrument')return node.instrumentType==='switch'?[['classic','Contacto rectangular'],['alternate','Contacto circular']]:[['classic','Carátula circular'],['alternate','Indicador digital']];
+    if(node.kind==='controller')return node.controlMode==='plc'?[['classic','PLC de gabinete'],['alternate','PLC compacto']]:[['classic','Panel de control'],['alternate','Módulo compacto']];
+    return [['classic','Válvula de compuerta'],['alternate','Válvula de globo']];
+  }
   function diagramSymbol(node) {
     const start='<svg class="diagram-symbol" viewBox="0 0 96 72" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
     const end='</svg>';
+    if(node.kind==='process'&&node.subtype==='Línea de proceso'&&node.visualStyle==='alternate')
+      return `${start}<path d="M6 48h31V22h50" class="pid-light-fill" stroke-width="15"/><rect x="6" y="41" width="31" height="14" class="pid-line-fill"/><rect x="30" y="22" width="14" height="33" class="pid-liquid-level"/><path d="M6 48h31V22h50" class="pid-flow-stream" stroke-width="4"/><path d="M6 48h31V22h50"/><path d="m13 43 7 5-7 5m61-36 7 5-7 5"/>${end}`;
     if(node.kind==='process'&&node.subtype==='Línea de proceso')
       return `${start}<path d="M26 21h44v30H26z" class="pid-light-fill"/><rect x="27" y="22" width="42" height="28" class="pid-line-fill"/><path d="M4 36h22m44 0h22M26 21v30m44-30v30M26 21h44v30H26z"/><path d="M28 36h40" class="pid-flow-stream"/><path d="M38 29l9 7-9 7m16-14 9 7-9 7"/><path d="M8 31l7 5-7 5m76-10 7 5-7 5"/>${end}`;
+    if(node.kind==='process'&&node.visualStyle==='alternate')
+      return `${start}<rect x="13" y="22" width="70" height="31" rx="15" class="pid-vessel"/><rect x="14" y="23" width="68" height="29" rx="14" class="pid-line-fill"/><path d="M13 36H3m80 0h10M24 53v8m48-8v8M13 37h70"/><path d="M24 31l7 5-7 5m32-10 7 5-7 5" class="pid-flow-stream"/>${end}`;
     if(node.kind==='process')
       return `${start}<path d="M35 8Q48 3 61 8V62Q48 67 35 62Z" class="pid-vessel"/><path d="M36 10V62H60V10Z" class="pid-liquid-level"/><path d="M35 10Q48 14 61 10M35 46Q48 49 61 46"/><path d="M7 29h28m26 22h28M20 24l8 5-8 5m58 12 8 5-8 5"/><path d="M48 7V2m0 64v4"/>${end}`;
     if(node.kind==='instrument') {
+      if(node.instrumentType==='switch'&&node.visualStyle==='alternate')return `${start}<circle cx="48" cy="36" r="24" class="pid-gauge"/><circle cx="35" cy="38" r="3"/><circle cx="62" cy="38" r="3"/><path d="M38 38L62 24" class="pid-switch-blade"/><path d="M48 60v9"/>${end}`;
       if(node.instrumentType==='switch')return `${start}<rect x="20" y="18" width="56" height="38" rx="2" class="pid-gauge"/><circle cx="33" cy="39" r="3"/><circle cx="64" cy="39" r="3"/><path d="M36 39L64 25" class="pid-switch-blade"/><path d="M48 56v11m-7 0h14"/>${end}`;
+      if(node.visualStyle==='alternate')return `${start}<rect x="17" y="15" width="62" height="39" rx="3" class="pid-display"/><rect x="24" y="23" width="48" height="21" rx="2"/><path d="M36 54v11m24-11v11M28 65h40"/><text x="48" y="38" text-anchor="middle" stroke="none" fill="currentColor" font-size="12" font-weight="700">PV</text>${end}`;
       const output=['transmitter','sensor_transmitter'].includes(node.instrumentType)?'<path d="M74 32h17m-6-5 6 5-6 5"/>':'';
       return `${start}<circle cx="46" cy="32" r="25" class="pid-gauge"/><path d="M27 43l4-3m-1-21 4 4m12-10v5m15 1-4 4m9 20-4-3"/><path d="M46 32V13" class="pid-needle"/><circle cx="46" cy="32" r="2.5" class="pid-dot"/><path d="M46 57v11M40 68h12"/>${output}${end}`;
     }
+    if(node.kind==='controller'&&node.controlMode==='plc'&&node.visualStyle==='alternate')
+      return `${start}<rect x="8" y="17" width="80" height="39" rx="2" class="pid-controller"/><path d="M20 17v39m56-39v39M30 28h34m-34 14h34"/><circle cx="20" cy="28" r="3" class="pid-plc-led"/><circle cx="20" cy="43" r="3" class="pid-plc-led"/><text x="48" y="38" text-anchor="middle" stroke="none" fill="currentColor" font-size="10" font-weight="700">PLC</text>${end}`;
     if(node.kind==='controller'&&node.controlMode==='plc')
       return `${start}<rect x="13" y="9" width="70" height="54" rx="2" class="pid-controller"/><path d="M23 18h50M23 54h50M33 18v36M63 18v36"/><circle cx="23" cy="29" r="3" class="pid-plc-led"/><circle cx="23" cy="43" r="3" class="pid-plc-led"/><path d="M40 29h14m-14 14h14M69 29h4m-4 14h4"/><text x="47" y="38" text-anchor="middle" stroke="none" fill="currentColor" font-size="10" font-weight="700">PLC</text>${end}`;
+    if(node.kind==='controller'&&node.visualStyle==='alternate')
+      return `${start}<rect x="15" y="17" width="66" height="40" rx="2" class="pid-controller"/><rect x="24" y="25" width="29" height="16" rx="1" class="pid-display"/><path d="M60 27h13m-13 7h13m-13 7h13M25 48h47"/>${end}`;
     if(node.kind==='controller')
       return `${start}<rect x="16" y="6" width="64" height="57" rx="2" class="pid-controller"/><path d="M23 47h49M23 53h49"/><path d="M27 15h18v19H27zM31 29l7-10 4 6"/><path d="M54 16v27m9-27v27m9-27v27"/><circle cx="54" cy="28" r="3" class="pid-knob"/><circle cx="63" cy="36" r="3" class="pid-knob"/><circle cx="72" cy="24" r="3" class="pid-knob"/>${end}`;
-    return `${start}<path d="M4 36h18m52 0h18M22 23l26 13-26 13V23Zm52 0L48 36l26 13V23Z" class="pid-valve"/><g class="pid-valve-stem"><path d="M48 36V12m-12 0h24M48 12V5"/></g>${end}`;
+    if(node.visualStyle==='alternate')return `${start}<path d="M4 36h18m52 0h18M22 24Q48 5 74 24L66 48H30Z" class="pid-valve"/><path d="M23 36h50"/><g class="pid-valve-gate"><path d="M35 36h26"/></g><g class="pid-valve-stem"><path d="M48 35V12m-12 0h24"/></g>${end}`;
+    return `${start}<path d="M4 36h18m52 0h18M22 23l26 13-26 13V23Zm52 0L48 36l26 13V23Z" class="pid-valve"/><g class="pid-valve-gate"><path d="M38 36h20"/></g><g class="pid-valve-stem"><path d="M48 36V12m-12 0h24M48 12V5"/></g>${end}`;
   }
 
   document.querySelectorAll('.library-item[data-create] .library-icon').forEach(symbol=>{
@@ -486,6 +510,7 @@
 
   function render(preserveInspector=false) {
     document.body.dataset.visualLevel=state.visualLevel==='animated'?'animated':'state';
+    syncVisualModeButton();
     const issues=new DiagramDiagnostics(state).check();
     const loops=analyzeLoops(state,issues);
     const badNodes=new Set(issues.map(issue=>issue.nodeId));
@@ -535,13 +560,19 @@
     responseChart.record(state.elapsedSeconds||0);
     responseChart.setRunning(Boolean(simulationTimer));
   }
+  function loopRouteText(loop){
+    if(!loop.valve)return '';
+    if(state.edges.some(edge=>edge.from===loop.process.id&&edge.to===loop.valve.id&&edge.medium==='hydraulic'))return 'Fluido: sale del equipo → válvula.';
+    if(state.edges.some(edge=>edge.from===loop.valve.id&&edge.to===loop.process.id&&edge.medium==='hydraulic'))return 'Fluido: válvula → entra al equipo.';
+    return `Acción mecánica: la válvula regula la ${loop.valve.processRole==='inlet'?'entrada':'salida'} del equipo.`;
+  }
   function renderLoopGuide(loops) {
     const toggle=document.querySelector('#loop-guide-toggle');
     const ready=loops.filter(loop=>loop.ready).length;
     toggle.textContent=loops.length?`${simulationTimer?'Simulando':'Lazos'} · ${ready}/${loops.length} listos`:'Lazos · empieza aquí';
     const panel=document.querySelector('#loop-guide-panel');
     panel.style.top=`${document.querySelector('.workspace-bar').offsetTop+document.querySelector('.workspace-bar').offsetHeight+2}px`;
-    panel.innerHTML=`<div class="loop-guide-heading"><strong>Mis lazos</strong><button type="button" data-show-all>Mostrar todos</button></div>${loops.length?loops.map(loop=>`<div class="loop-guide-item"><div class="loop-guide-item-head"><strong>${escapeHtml(loop.name)}</strong><span class="loop-state ${loop.ready?'ready':''}">${loop.ready?(simulationTimer?'Simulando':'Listo'):`Incompleto · ${loop.steps.filter(step=>!step.done).length+loop.issues.length}`}</span></div>${loop.next?`<p>Próximo paso: ${escapeHtml(loop.next.text)}</p><button class="loop-guide-step" type="button" data-guide-target="${escapeHtml(loop.next.nodeId)}" data-guide-page="${escapeHtml(loop.next.page)}">Ir a resolver →</button>`:'<p>Cadena completa. Simula y observa la respuesta.</p>'}<details class="loop-guide-checklist"><summary>Ver recorrido del lazo</summary><ol>${loop.steps.map(step=>`<li class="${step.done?'complete':''}">${step.done?'✓':'○'} ${escapeHtml(step.text)}</li>`).join('')}</ol>${loop.issues.length?`<p>${loop.issues.length} diagnóstico(s) por corregir</p>`:''}</details><div class="loop-guide-actions"><button type="button" data-focus-loop="${escapeHtml(loop.process.id)}">Ver lazo</button></div></div>`).join(''):'<p class="loop-guide-empty">Crea un lazo de presión o añade símbolos al diagrama.</p>'}<div class="loop-guide-actions"><button type="button" data-create-loop>＋ Crear lazo de presión</button></div>`;
+    panel.innerHTML=`<div class="loop-guide-heading"><strong>Mis lazos</strong><button type="button" data-show-all>Mostrar todos</button></div>${loops.length?loops.map(loop=>`<div class="loop-guide-item"><div class="loop-guide-item-head"><strong>${escapeHtml(loop.name)}</strong><span class="loop-state ${loop.ready?'ready':''}">${loop.ready?(simulationTimer?'Simulando':'Listo'):`Incompleto · ${loop.steps.filter(step=>!step.done).length+loop.issues.length}`}</span></div><div class="loop-chain" aria-label="Cadena del lazo">${[['Equipo',loop.process?.tag],['Mide',loop.transmitter?.tag||loop.sensor?.tag],['Decide',loop.controller?.tag],['Actúa',loop.valve?.tag]].map(([label,tag])=>`<span><small>${label}</small>${escapeHtml(tag||'Pendiente')}</span>`).join('')}</div>${loop.valve?`<p class="loop-fluid-note">${escapeHtml(loopRouteText(loop))}</p>`:''}${loop.next?`<p>Próximo paso: ${escapeHtml(loop.next.text)}</p><button class="loop-guide-step" type="button" data-guide-target="${escapeHtml(loop.next.nodeId)}" data-guide-page="${escapeHtml(loop.next.page)}">Ir a resolver →</button>`:'<p>Cadena completa. Simula y observa la respuesta.</p>'}<details class="loop-guide-checklist"><summary>Ver recorrido del lazo</summary><ol>${loop.steps.map(step=>`<li class="${step.done?'complete':''}">${step.done?'✓':'○'} ${escapeHtml(step.text)}</li>`).join('')}</ol>${loop.issues.length?`<p>${loop.issues.length} diagnóstico(s) por corregir</p>`:''}</details><div class="loop-guide-actions"><button type="button" data-focus-loop="${escapeHtml(loop.process.id)}">Ver lazo</button></div></div>`).join(''):'<p class="loop-guide-empty">Crea un lazo de presión o añade símbolos al diagrama.</p>'}<div class="loop-guide-actions"><button type="button" data-create-loop>＋ Crear lazo de presión</button></div>`;
     panel.querySelector('[data-show-all]').addEventListener('click',()=>{focusedLoopId=null;closeLoopGuide();render();fitCanvas();});
     panel.querySelector('[data-create-loop]').addEventListener('click',()=>document.querySelector('#new-loop-button').click());
     panel.querySelectorAll('[data-guide-target]').forEach(button=>button.addEventListener('click',()=>{
@@ -643,7 +674,8 @@
       path.setAttribute('d',route.d);path.setAttribute('class',`edge ${edge.medium}${invalid.has(edge.id)?' invalid':''}${selectedEdgeId===edge.id?' selected-edge':''}`);path.setAttribute('marker-end',`url(#arrow-${invalid.has(edge.id)?'invalid':colors[edge.medium]?edge.medium:'invalid'})`);path.setAttribute('data-edge',edge.id);
       path.addEventListener('click',()=>selectEdge(edge.id));
       svg.append(path);
-      const signal=from.kind==='process'?processVariableById(from,edge.variableId)?.tag||'sin variable':from.kind==='final'?'apertura':from.kind==='controller'?'4–20 mA':from.kind==='instrument'?(['transmitter','sensor_transmitter'].includes(from.instrumentType)?'4–20 mA':from.instrumentType==='switch'?'ON/OFF':from.unit||typeLabel(from.measurement)):'';
+      const fluidEdge=edge.medium==='hydraulic'&&(from.kind==='process'&&to.kind==='final'||from.kind==='final'&&to.kind==='process');
+      const signal=fluidEdge?'fluido':from.kind==='process'?processVariableById(from,edge.variableId)?.tag||'sin variable':from.kind==='final'?'apertura':from.kind==='controller'?'4–20 mA':from.kind==='instrument'?(['transmitter','sensor_transmitter'].includes(from.instrumentType)?'4–20 mA':from.instrumentType==='switch'?'ON/OFF':from.unit||typeLabel(from.measurement)):'';
       const fullLabel=`${mediumLabels[edge.medium]||edge.medium} · ${signal} →`;
       const title=document.createElementNS('http://www.w3.org/2000/svg','title');title.textContent=fullLabel;path.append(title);
       const label=document.createElementNS('http://www.w3.org/2000/svg','text');
@@ -678,6 +710,7 @@
     document.querySelector('#status-message').textContent = 'Arrastra hacia cualquier punto de otro símbolo';
     document.addEventListener('pointermove', moveConnection);
     document.addEventListener('pointerup', finishConnection, {once:true});
+    document.addEventListener('pointercancel', cancelConnection, {once:true});
     drawEdges();
   }
   function moveConnection(event) {
@@ -691,6 +724,7 @@
     const targetPort = document.elementFromPoint(event.clientX, event.clientY)?.closest('.port');
     connectionDrag = null;
     document.removeEventListener('pointermove', moveConnection);
+    document.removeEventListener('pointercancel', cancelConnection);
     drawEdges();
     if (!origin) return;
     const target=targetPort?.closest('.node')?.dataset.id;
@@ -707,8 +741,16 @@
       document.querySelector('#status-message').textContent = 'Diagrama listo';
     }
   }
+  function cancelConnection(){
+    connectionDrag=null;
+    document.removeEventListener('pointermove',moveConnection);
+    document.removeEventListener('pointerup',finishConnection);
+    drawEdges();
+    document.querySelector('#status-message').textContent='Diagrama listo';
+  }
   function startDrag(event,id,element) {
     if (event.button !== 0 || event.target.closest('button')) return;
+    event.preventDefault();
     if(selectedId!==id)inspectorPage='home';
     updateFocusedLoopForNode(id);
     selectedId = id;
@@ -719,6 +761,7 @@
     element.setPointerCapture(event.pointerId);
     element.addEventListener('pointermove',moveDrag);
     element.addEventListener('pointerup',endDrag,{once:true});
+    element.addEventListener('pointercancel',endDrag,{once:true});
   }
   function moveDrag(event) {
     if (!drag) return;
@@ -728,16 +771,37 @@
     node.y=Math.max(0,drag.originY+(event.clientY-drag.startY)/zoom);
     drag.element.style.left=`${node.x}px`;drag.element.style.top=`${node.y}px`;drawEdges();
   }
-  function endDrag() { if(drag){const moved=drag.moved,id=drag.id;if(moved)recentlyDragged={id,at:performance.now()};drag.element.removeEventListener('pointermove',moveDrag);drag=null;if(moved){responseChart.followNode(nodeById(id));render();}persist();} }
+  function endDrag() { if(drag){const moved=drag.moved,id=drag.id;if(moved)recentlyDragged={id,at:performance.now()};drag.element.removeEventListener('pointermove',moveDrag);drag.element.removeEventListener('pointerup',endDrag);drag.element.removeEventListener('pointercancel',endDrag);drag=null;if(moved){responseChart.followNode(nodeById(id));render();}persist();} }
+
+  canvas.addEventListener('dragstart',event=>event.preventDefault());
+  viewport.addEventListener('pointerdown',event=>{
+    if(event.button!==0||event.target.closest('.node,.edge-hit,.edge-label,.edge,button'))return;
+    event.preventDefault();
+    pan={pointerId:event.pointerId,x:event.clientX,y:event.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};
+    viewport.classList.add('panning');
+    viewport.setPointerCapture(event.pointerId);
+  });
+  viewport.addEventListener('pointermove',event=>{
+    if(!pan||pan.pointerId!==event.pointerId)return;
+    viewport.scrollLeft=pan.left-(event.clientX-pan.x);
+    viewport.scrollTop=pan.top-(event.clientY-pan.y);
+  });
+  function finishPan(event){
+    if(!pan||pan.pointerId!==event.pointerId)return;
+    pan=null;viewport.classList.remove('panning');
+    if(viewport.hasPointerCapture(event.pointerId))viewport.releasePointerCapture(event.pointerId);
+  }
+  viewport.addEventListener('pointerup',finishPan);
+  viewport.addEventListener('pointercancel',finishPan);
 
   function requestConnection(fromId,toId,fromSide,toSide) {
     const source=nodeById(fromId),target=nodeById(toId);
     if(!source||!target||source.id===target.id)return;
     if(state.edges.some(edge=>edge.from===fromId&&edge.to===toId)){toast('Estos símbolos ya están conectados.');return;}
-    if(source.kind==='process'&&target.kind!=='instrument'){
-      toast('Conecta el equipo directamente a un instrumento y elige la variable que medirá.');return;
+    if(source.kind==='process'&&!['instrument','final'].includes(target.kind)){
+      toast('Desde un equipo conecta a un instrumento para medir o a una válvula para sacar fluido.');return;
     }
-    if(['instrument','final'].includes(target.kind)&&edgesIn(toId).length||target.kind==='controller'&&target.controlMode!=='plc'&&edgesIn(toId).length){
+    if(target.kind==='instrument'&&edgesIn(toId).length||target.kind==='final'&&edgesIn(toId).some(edge=>nodeById(edge.from)?.kind===source.kind)||target.kind==='controller'&&target.controlMode!=='plc'&&edgesIn(toId).length){
       toast('Este símbolo ya tiene una fuente. Elimina esa conexión para cambiarla.');return;
     }
     if(source.kind==='controller'&&source.controlMode==='plc'&&target.kind!=='final'){
@@ -752,7 +816,7 @@
     }
     const variableGroup=document.querySelector('#connection-variable-group');
     variableGroup.hidden=true;
-    if(source.kind==='process') {
+    if(source.kind==='process'&&target.kind==='instrument') {
       const choices=(source.variables||[]).filter(variable=>variable.type===magnitudeType(target));
       if(!choices.length){toast(`Añade ${typeLabel(magnitudeType(target)).toLowerCase()} dentro de ${source.tag}.`);return;}
       const select=document.querySelector('#connection-variable');
@@ -760,15 +824,29 @@
       variableGroup.hidden=false;
     }
     connectFrom={from:fromId,to:toId,fromSide,toSide};
-    document.querySelector('#connection-route').textContent=`${source.tag} → ${target.tag}`;
-    document.querySelector('#connection-medium').value=source.kind==='process'||(target.kind==='process'&&source.kind==='instrument')?'hydraulic':source.kind==='final'?'mechanical':'electrical';
+    document.querySelector('#connection-route').textContent=source.kind==='process'&&target.kind==='final'
+      ?`${source.tag} → ${target.tag} · salida del fluido`
+      :source.kind==='final'&&target.kind==='process'?`${source.tag} → ${target.tag} · entrada del fluido o efecto de control`:`${source.tag} → ${target.tag}`;
+    document.querySelector('#connection-hint').textContent=source.kind==='process'&&target.kind==='final'
+      ?'Hidráulica: controla la salida del equipo. La válvula necesita además una señal del controlador.'
+      :source.kind==='final'&&target.kind==='process'?'Hidráulica: fluido hacia el equipo. Mecánica: enlace de acción anterior; su función se elige en la válvula.':'La flecha indica quién entrega la señal y quién la recibe.';
+    document.querySelector('#connection-medium').value=source.kind==='process'||(target.kind==='process'&&source.kind==='instrument')?'hydraulic':source.kind==='final'&&target.kind==='process'?'hydraulic':'electrical';
     document.querySelector('#connection-dialog').showModal();
   }
   document.querySelector('#confirm-connection').addEventListener('click',event=>{
     event.preventDefault();if(!connectFrom)return;
     const medium=document.querySelector('#connection-medium').value;
     const target=nodeById(connectFrom.to), source=nodeById(connectFrom.from);
-    const variableId=source.kind==='process'?document.querySelector('#connection-variable').value:undefined;
+    if(medium==='hydraulic'&&source.kind==='process'&&target.kind==='final'&&flowRouting.fluidLinks(state,target.id).destinations.some(node=>node.id===source.id)){
+      toast('El origen y destino del fluido deben ser equipos distintos.');return;
+    }
+    if(medium==='hydraulic'&&source.kind==='final'&&target.kind==='process'&&flowRouting.fluidLinks(state,source.id).destinations.some(node=>node.id!==target.id)){
+      toast('Esta válvula ya tiene un destino de fluido. Cámbialo en Ruta de fluido.');return;
+    }
+    if(medium==='hydraulic'&&source.kind==='final'&&target.kind==='process'&&flowRouting.fluidLinks(state,source.id).sources.some(node=>node.id===target.id)){
+      toast('El origen y destino del fluido deben ser equipos distintos.');return;
+    }
+    const variableId=source.kind==='process'&&target.kind==='instrument'?document.querySelector('#connection-variable').value:undefined;
     state.edges.push({id:crypto.randomUUID(),...connectFrom,medium,...(variableId?{variableId}:{})});
     if(source.kind==='controller'&&source.controlMode==='plc')syncPlcOutputs(source);
     if(target.kind==='controller'&&target.controlMode==='plc'){
@@ -844,11 +922,11 @@
       inspectorPage=this.active?.id||'home';
     }
     title(page) {
-      const titles={object:'Equipo',inventory:'Variables del proceso',source:'Origen de la lectura',measure:'Medición',calibration:'Calibración 4–20 mA',logic:'Modo de control',plc:'Entradas y salidas PLC',response:'Respuesta de salida',valve:'Válvula de control',actions:'Acciones sobre el proceso',switch:'Contacto ON / OFF',test:'Valor de prueba',connections:'Conexiones y señal',fill:'Balance de llenado',identity:'Identificación'};
+      const titles={object:'Equipo',inventory:'Variables del proceso',source:'Origen de la lectura',measure:'Medición',calibration:'Calibración 4–20 mA',logic:'Modo de control',plc:'Entradas y salidas PLC',response:'Respuesta de salida',valve:'Válvula de control',actions:'Acciones sobre el proceso',switch:'Contacto ON / OFF',test:'Valor de prueba',connections:'Conexiones y señal',fill:'Balance de llenado',identity:'Identificación',appearance:'Símbolo 2D',fluid:'Ruta de fluido'};
       return titles[page.id]||page.label;
     }
     description(page) {
-      const descriptions={object:'Forma y tipo de simulación',inventory:'Magnitudes medidas del equipo',source:'Variable que alimenta esta lectura',measure:'Función y magnitud del instrumento',calibration:'Escala de entrada y salida',logic:'Progresivo, todo/nada o PLC',plc:'Condiciones independientes por válvula',response:'Umbrales y corriente de salida',valve:'Ubicación y posición',actions:'Efecto de la válvula sobre el proceso',switch:'Puntos de activación',test:'Fijar un valor para ensayar',connections:'Origen, destino y transformación',fill:'Capacidad, entrada y salida',identity:'Etiqueta, nombre y eliminación'};
+      const descriptions={object:'Forma y tipo de simulación',inventory:'Magnitudes medidas del equipo',source:'Variable que alimenta esta lectura',measure:'Función y magnitud del instrumento',calibration:'Escala de entrada y salida',logic:'Progresivo, todo/nada o PLC',plc:'Condiciones independientes por válvula',response:'Umbrales y corriente de salida',valve:'Orden y posición de apertura',actions:'Efecto de la válvula sobre el proceso',switch:'Puntos de activación',test:'Fijar un valor para ensayar',connections:'Origen, destino y transformación',fill:'Capacidad, entrada y salida',identity:'Etiqueta, nombre y eliminación',appearance:'Escoge el dibujo sin cambiar el cálculo',fluid:'Origen, destino y válvula del fluido'};
       return descriptions[page.id]||'';
     }
     menu() {
@@ -894,8 +972,10 @@
     const scroll=inspector.dataset.nodeId===node.id?inspector.querySelector('.inspector-body')?.scrollTop||0:0;
     const pages=[];
     const addPage=(id,icon,label,html)=>pages.push({id,icon,label,html});
+    addPage('appearance','▣','Símbolo',`<div class="inspector-section">${selectField('Vista del equipo','visualStyle',visualStyles(node),node.visualStyle||'classic')}<div class="field-help">Solo cambia el símbolo 2D. Las señales y el modelo de proceso siguen iguales.</div></div>`);
     if(node.kind==='process') {
       addPage('object','▤','Objeto',`<div class="inspector-section">${selectField('Forma','subtype',[['Tanque','Tanque'],['Línea de proceso','Tubería / línea']],node.subtype)}${selectField('Simulación','simulationMode',[['variables','Tendencias por variable'],['volume','Balance de llenado']],node.simulationMode||'variables')}</div>`);
+      addPage('fluid','⇄','Fluido',processFluidSection(node));
       addPage('inventory','◉','Variables',processInventorySection(node));
       if(node.simulationMode==='volume')addPage('fill','▥','Llenado',`<div class="inspector-section">${field('Capacidad (m³)','capacity',node.capacity,'number')}<div class="field-row">${field('Llenado (%)','fill',node.fill,'number')}${field('Entrada (m³/h)','inflow',node.inflow,'number')}</div>${field('Salida (m³/h)','outflow',node.outflow,'number')}<label class="check-field"><input type="checkbox" name="fixed" ${node.fixed?'checked':''}><span>Fijar llenado</span></label>${calculatedProcess(node)}</div>`);
     } else if(node.kind==='instrument') {
@@ -911,7 +991,8 @@
       }else addPage('response','⌁','Respuesta',node.controlMode==='on_off'?controllerCurrentSwitchSection(node):controllerTranslationSection(node));
       addPage('test','⚑','Prueba',fixedSection(node));
     } else {
-      addPage('valve','⌖','Válvula',`<div class="inspector-section">${selectField('Ubicación','processRole',[['outlet','Salida / descarga'],['inlet','Entrada / alimentación']],node.processRole||'outlet')}<div class="signal-map"><span>4 mA · cerrada</span><span>20 mA · abierta</span></div></div>`);
+      addPage('valve','⌖','Válvula',`<div class="inspector-section"><div class="signal-map"><span>4 mA · cerrada</span><span>20 mA · abierta</span></div><div class="field-help">La ruta hidráulica define entrada o salida según el sentido de la flecha. La opción siguiente solo aplica a enlaces mecánicos anteriores.</div>${selectField('Función en enlace mecánico','processRole',[['outlet','Salida / descarga'],['inlet','Entrada / alimentación']],node.processRole||'outlet')}</div>`);
+      addPage('fluid','⇄','Fluido',fluidRouteSection(node));
       addPage('actions','↗','Acciones',processActionsSection(node));
       addPage('test','⚑','Prueba',fixedSection(node));
     }
@@ -938,7 +1019,7 @@
     inspector.querySelector('#delete-node')?.addEventListener('click',()=>deleteNode(node.id));
     inspector.querySelectorAll('.object-variable input,.object-variable select').forEach(control=>{control.dataset.variableField=control.name;});
     inspector.querySelectorAll('.action-row input,.action-row select').forEach(control=>{control.dataset.actionField=control.name;});
-    inspector.querySelectorAll('input:not([data-variable-field]):not([data-action-field]):not([data-plc-field]),select:not([data-variable-field]):not([data-action-field]):not([data-plc-field])').forEach(control=>control.addEventListener('change',()=>{
+    inspector.querySelectorAll('input:not([data-variable-field]):not([data-action-field]):not([data-plc-field]),select:not([data-variable-field]):not([data-action-field]):not([data-plc-field]):not([name="fluidSource"]):not([name="fluidDestination"]):not([name="outletValve"]):not([name="inletValve"])').forEach(control=>control.addEventListener('change',()=>{
       if(control.name==='edgeVariableId'){
         const edge=edgesIn(node.id)[0];
         if(edge)edge.variableId=control.value;
@@ -991,7 +1072,58 @@
     }));
     bindProcessInventory(node);
     bindProcessActions(node);
+    bindFluidRoute(node);
+    bindProcessFluid(node);
     bindPlcLogic(node);
+  }
+  function processFluidSection(process){
+    const options=[['','Sin válvula'],...state.nodes.filter(node=>node.kind==='final').map(node=>[node.id,node.tag])];
+    const outlet=edgesOut(process.id).find(edge=>edge.medium==='hydraulic'&&nodeById(edge.to)?.kind==='final');
+    const inlet=edgesIn(process.id).find(edge=>edge.medium==='hydraulic'&&nodeById(edge.from)?.kind==='final');
+    return `<div class="inspector-section"><div class="route-explainer"><b>Origen → válvula → destino</b><span>Selecciona una válvula para la salida o entrada. Luego, en la válvula, puedes escoger el otro equipo de la ruta.</span></div>${selectField('Válvula en la salida','outletValve',options,outlet?.to||'')}${selectField('Válvula en la entrada','inletValve',options,inlet?.from||'')}<div class="field-row">${field('Entrada externa nominal (m³/h)','inflow',process.inflow??0,'number')}${field('Salida nominal (m³/h)','outflow',process.outflow??0,'number')}</div><div class="field-help">En balance de llenado estos caudales cambian el porcentaje. En tendencias de presión solo sirven para visualizar una ruta de fluido; no predicen presión.</div></div>`;
+  }
+  function bindProcessFluid(process){
+    if(process.kind!=='process')return;
+    for(const [name,role] of [['outletValve','outlet'],['inletValve','inlet']]){
+      const control=inspector.querySelector(`[name="${name}"]`);
+      if(!control)continue;
+      control.addEventListener('change',()=>{
+        const opposite=role==='outlet'?edgesIn(process.id).find(edge=>edge.medium==='hydraulic'&&nodeById(edge.from)?.kind==='final')?.from:edgesOut(process.id).find(edge=>edge.medium==='hydraulic'&&nodeById(edge.to)?.kind==='final')?.to;
+        if(control.value&&control.value===opposite){toast('No uses la misma válvula como entrada y salida del mismo equipo.');render();return;}
+        if(control.value){
+          const links=flowRouting.fluidLinks(state,control.value);
+          const occupied=role==='outlet'
+            ?links.sources.some(node=>node.id!==process.id)||links.destinations.some(node=>node.id===process.id)
+            :links.destinations.some(node=>node.id!==process.id)||links.sources.some(node=>node.id===process.id);
+          if(occupied){toast('Esa válvula ya pertenece a otra ruta. Selecciónala y cambia su origen o destino.');render();return;}
+        }
+        state.edges=state.edges.filter(edge=>!(edge.medium==='hydraulic'&&(role==='outlet'?edge.from===process.id&&nodeById(edge.to)?.kind==='final':edge.to===process.id&&nodeById(edge.from)?.kind==='final')));
+        if(control.value)state.edges.push({id:crypto.randomUUID(),from:role==='outlet'?process.id:control.value,to:role==='outlet'?control.value:process.id,medium:'hydraulic'});
+        render();persist();toast('Válvula del equipo actualizada.');
+      });
+    }
+  }
+  function fluidRouteSection(final){
+    const links=flowRouting.fluidLinks(state,final.id);
+    const options=[['','Sin conectar'],...state.nodes.filter(node=>node.kind==='process').map(node=>[node.id,node.tag])];
+    const source=links.sources[0],destination=links.destinations[0];
+    const flow=source?Number(source.outflow)||0:0;
+    return `<div class="inspector-section"><div class="route-explainer"><b>Origen del fluido → válvula → destino</b><span>La flecha hidráulica equipo → válvula controla la salida de ese equipo. Válvula → equipo controla su entrada.</span></div>${selectField('¿De dónde viene el fluido?','fluidSource',options,source?.id||'')}${selectField('¿A qué equipo llega?','fluidDestination',options,destination?.id||'')}<div class="field-help">${source?`Caudal nominal del origen: ${escapeHtml(flow)} m³/h. ${flow>0?'Se regula con la apertura de esta válvula.':'Configura una salida nominal mayor que cero en Fluido del origen para ver el caudal.'}`:'Si no hay origen, puedes usar la entrada nominal del equipo destino como alimentación externa.'} No se calculan pérdidas ni presión hidráulica.</div></div>`;
+  }
+  function bindFluidRoute(final){
+    if(final.kind!=='final')return;
+    for(const [name,role] of [['fluidSource','source'],['fluidDestination','destination']]){
+      const control=inspector.querySelector(`[name="${name}"]`);
+      if(!control)continue;
+      control.dataset.fluidRoute=role;
+      control.addEventListener('change',()=>{
+        const other=role==='source'?flowRouting.fluidLinks(state,final.id).destinations[0]:flowRouting.fluidLinks(state,final.id).sources[0];
+        if(control.value&&control.value===other?.id){toast('El origen y el destino deben ser equipos distintos.');render();return;}
+        state.edges=state.edges.filter(edge=>!(edge.medium==='hydraulic'&&(role==='source'?edge.to===final.id&&nodeById(edge.from)?.kind==='process':edge.from===final.id&&nodeById(edge.to)?.kind==='process')));
+        if(control.value)state.edges.push({id:crypto.randomUUID(),from:role==='source'?control.value:final.id,to:role==='source'?final.id:control.value,medium:'hydraulic'});
+        render();persist();toast('Ruta de fluido actualizada.');
+      });
+    }
   }
   function processInventorySection(process) {
     const rows=(process.variables||[]).map(variable=>{
@@ -1179,7 +1311,7 @@
     return `<div class="inspector-section"><div class="inspector-label">Decisión por corriente</div>${selectField('Actuar cuando la corriente','switchDirection',[['high','Sube'],['low','Baja']],node.switchDirection||'high')}<div class="field-row">${field('ON desde (mA)','onCurrent',node.onCurrent??15.2,'number')}${field('OFF desde (mA)','offCurrent',node.offCurrent??9.76,'number')}</div><div class="field-row">${field('Orden ON (mA)','activeOutput',node.activeOutput??20,'number')}${field('Orden OFF (mA)','inactiveOutput',node.inactiveOutput??4,'number')}</div></div>`;
   }
   function processActionsSection(final) {
-    const processes=edgesOut(final.id).map(edge=>nodeById(edge.to)).filter(node=>node?.kind==='process');
+    const processes=controlledProcesses(final);
     const responseTags=processes.flatMap(process=>(process.variables||[]).filter(variable=>variable.trendMode==='response').map(variable=>`${process.tag} / ${variable.tag}`));
     const responseNote=responseTags.length?`<div class="pressure-assumption">La apertura de la válvula ya cambia el equilibrio de ${escapeHtml(responseTags.join(', '))}. La tasa de acción manual no se aplica a esa presión.</div>`:'';
     const choices=processes.flatMap(process=>[
@@ -1200,7 +1332,7 @@
   function bindProcessActions(final) {
     if(final.kind!=='final')return;
     inspector.querySelector('#add-process-action')?.addEventListener('click',()=>{
-      const process=edgesOut(final.id).map(edge=>nodeById(edge.to)).find(node=>node?.kind==='process'&&(node.simulationMode==='volume'||node.variables?.some(variable=>variable.source==='manual'&&variable.trendMode!=='response')));
+      const process=controlledProcesses(final).find(node=>node.simulationMode==='volume'||node.variables?.some(variable=>variable.source==='manual'&&variable.trendMode!=='response'));
       if(!process)return;
       const variable=process.variables?.find(item=>item.source==='manual'&&item.trendMode!=='response');
       final.processActions ||= [];
@@ -1318,6 +1450,8 @@
     const toCurrent=value=>4+16*value/range;
     const baseY=state.nodes.length ? Math.max(...state.nodes.map(node=>Number(node.y)||0))+470 : 170;
     const ids=Array.from({length:4},()=>crypto.randomUUID());
+    const reusable=state.nodes.find(node=>node.id===options.valveChoice&&node.kind==='final'&&!state.edges.some(edge=>edge.from===node.id||edge.to===node.id));
+    if(reusable)ids[3]=reusable.id;
     const pressureId=crypto.randomUUID();
     const nodes=[
       {id:ids[0],kind:'process',subtype:options.subtype||'Línea de proceso',tag:options.equipmentTag||`PL-${suffix}`,name:options.subtype==='Tanque'?'Tanque':'Línea de proceso',loopName:options.loopName||`${inlet?'Cierre de alimentación':'Descarga por presión'} · PL-${suffix}`,x:60,y:baseY,simulationMode:'variables',fixed:false,capacity:10,fill:0,inflow:0,outflow:0,variables:[
@@ -1326,19 +1460,33 @@
       ]},
       {id:ids[1],kind:'instrument',tag:`PT-${suffix}`,name:'Transmisor de presión',x:615,y:baseY-110,instrumentType:'sensor_transmitter',measurement:'pressure',integrated:true,fixed:false,value:4,unit:'mA',calibrationInputLow:0,calibrationInputHigh:range,calibrationInputUnit:unit,calibrationOutputLow:4,calibrationOutputHigh:20},
       {id:ids[2],kind:'controller',tag:`PIC-${suffix}`,name:'Controlador 4–20 mA',x:615,y:baseY+145,fixed:false,value:inlet?20:4,unit:'mA',controlMode:'on_off',onCurrent:toCurrent(trigger),offCurrent:toCurrent(close),activeOutput:inlet?4:20,inactiveOutput:inlet?20:4,active:false,inputLow:4,inputHigh:20,outputLow:4,outputHigh:20},
-      {id:ids[3],kind:'final',tag:`PCV-${suffix}`,name:inlet?'Válvula de entrada':'Válvula de descarga',x:300,y:baseY+160,fixed:false,value:inlet?100:0,unit:'%',processRole:role,processActions:[]}
+      {id:ids[3],kind:'final',tag:`PCV-${suffix}`,name:inlet?'Válvula de entrada':'Válvula de descarga',x:300,y:baseY+160,fixed:false,value:inlet?100:0,unit:'%',processRole:role,visualStyle:options.valveStyle||'classic',processActions:[]}
     ];
-    const pairs=[[0,1,'hydraulic','top','left'],[1,2,'electrical','bottom','top'],[2,3,'electrical','left','right'],[3,0,'mechanical','left','bottom']];
-    state.nodes.push(...nodes);
-    state.edges.push(...pairs.map(([from,to,medium,fromSide,toSide])=>({id:crypto.randomUUID(),from:ids[from],to:ids[to],medium,fromSide,toSide,...(from===0?{variableId:pressureId}:{})})));
+    if(reusable){
+      reusable.processRole=role;
+      reusable.visualStyle=options.valveStyle||reusable.visualStyle||'classic';
+      reusable.fixed=false;
+    }
+    const pairs=[[0,1,'hydraulic','top','left'],[1,2,'electrical','bottom','top'],[2,3,'electrical','left','right'],...(inlet?[[3,0,'hydraulic','left','bottom']]:[[0,3,'hydraulic','bottom','left']])];
+    state.nodes.push(...(reusable?nodes.slice(0,3):nodes));
+    state.edges.push(...pairs.map(([from,to,medium,fromSide,toSide])=>({id:crypto.randomUUID(),from:ids[from],to:ids[to],medium,fromSide,toSide,...(from===0&&to===1?{variableId:pressureId}:{})})));
+    if(inlet&&options.fluidSource&&state.nodes.some(node=>node.id===options.fluidSource&&node.kind==='process'))state.edges.push({id:crypto.randomUUID(),from:options.fluidSource,to:ids[3],medium:'hydraulic'});
     selectedId=ids[0];selectedEdgeId=null;focusedLoopId=ids[0];inspectorPage='home';globalThis.InstrumentaPanels.expand('inspector');responseChart.followNode(nodes[0]);render();persist();
-    requestAnimationFrame(()=>fitCanvas(nodes));
+    requestAnimationFrame(()=>fitCanvas(reusable?[...nodes.slice(0,3),reusable]:nodes));
     toast(`Lazo de ${inlet?'cierre de entrada':'apertura de salida'} añadido. Inicia la simulación.`);
   }
   document.querySelector('#add-pressure-example').addEventListener('click',()=>addPressureExample('outlet'));
   document.querySelector('#add-inlet-example').addEventListener('click',()=>addPressureExample('inlet'));
   const newLoopDialog=document.querySelector('#new-loop-dialog');
   const newLoopForm=document.querySelector('#new-loop-form');
+  function updateLoopFluidFields(){
+    const inlet=newLoopForm.elements.role.value==='inlet';
+    const source=state.nodes.find(node=>node.id===newLoopForm.elements.fluidSource.value&&node.kind==='process');
+    document.querySelector('#loop-fluid-source-field').hidden=!inlet;
+    document.querySelector('#loop-fluid-explanation').textContent=inlet
+      ?source?`La válvula recibe fluido de ${source.tag} y alimenta el equipo creado. ${Number(source.outflow)>0?'El caudal visible usa su salida nominal.':'Su salida nominal es 0: configúrala en Fluido para ver caudal.'}`:'La válvula alimenta el equipo creado desde una fuente externa. Configura una entrada nominal si quieres ver caudal.'
+      :'El fluido sale del equipo creado y atraviesa la válvula. La flecha hidráulica mostrará esa dirección.';
+  }
   document.querySelector('#new-loop-button').addEventListener('click',()=>{
     closeLoopGuide();
     newLoopForm.reset();newLoopForm.elements.unit.dataset.previous='kPa';
@@ -1347,10 +1495,16 @@
     while(state.nodes.some(node=>node.tag===`PL-${candidate}`))candidate++;
     newLoopForm.elements.equipmentTag.value=`PL-${candidate}`;
     newLoopForm.elements.loopName.value=`Control de presión · PL-${candidate}`;
+    const freeValves=state.nodes.filter(node=>node.kind==='final'&&!state.edges.some(edge=>edge.from===node.id||edge.to===node.id));
+    newLoopForm.elements.valveChoice.innerHTML='<option value="">Crear una válvula nueva</option>'+freeValves.map(node=>`<option value="${escapeHtml(node.id)}">Usar ${escapeHtml(node.tag)} · sin conexiones</option>`).join('');
+    newLoopForm.elements.fluidSource.innerHTML='<option value="">Alimentación externa</option>'+state.nodes.filter(node=>node.kind==='process').map(node=>`<option value="${escapeHtml(node.id)}">${escapeHtml(node.tag)} · salida ${escapeHtml(Number(node.outflow)||0)} m³/h</option>`).join('');
+    updateLoopFluidFields();
     document.querySelector('#new-loop-error').hidden=true;
     newLoopDialog.showModal();
   });
   document.querySelector('#cancel-new-loop').addEventListener('click',()=>newLoopDialog.close());
+  newLoopForm.elements.role.addEventListener('change',updateLoopFluidFields);
+  newLoopForm.elements.fluidSource.addEventListener('change',updateLoopFluidFields);
   newLoopForm.elements.subtype.addEventListener('change',event=>{
     const field=newLoopForm.elements.equipmentTag;
     if(!/^(PL|TK)-\d+$/i.test(field.value))return;
@@ -1386,6 +1540,16 @@
   });
   document.querySelector('#save-button').addEventListener('click',()=>persist(true));
   const projectSettingsDialog=document.querySelector('#project-settings-dialog');
+  function syncVisualModeButton(){
+    const button=document.querySelector('#visual-mode-toggle');
+    const animated=state.visualLevel==='animated';
+    button.textContent=animated?'Animación: sí':'Animación: no';
+    button.setAttribute('aria-pressed',String(animated));
+  }
+  document.querySelector('#visual-mode-toggle').addEventListener('click',()=>{
+    state.visualLevel=state.visualLevel==='animated'?'state':'animated';
+    syncVisualModeButton();updateVisualStates();persist();
+  });
   document.querySelector('#project-settings-button').addEventListener('click',()=>{
     document.querySelector('.project-menu').open=false;
     projectSettingsDialog.querySelector(`input[value="${state.visualLevel==='animated'?'animated':'state'}"]`).checked=true;
@@ -1394,7 +1558,7 @@
   projectSettingsDialog.querySelectorAll('input[name="visualLevel"]').forEach(input=>input.addEventListener('change',()=>{
     if(!input.checked)return;
     state.visualLevel=input.value==='animated'?'animated':'state';
-    updateVisualStates();persist();
+    syncVisualModeButton();updateVisualStates();persist();
   }));
   document.querySelector('#export-button').addEventListener('click',()=>{
     const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='instrumentalab-diagrama.json';a.click();URL.revokeObjectURL(url);toast('Copia del diagrama descargada.');
@@ -1456,8 +1620,9 @@
         const threshold=active?loop.controller.onCurrent:loop.controller.offCurrent;
         responseChart.recordEvent({time:state.elapsedSeconds,loopId:loop.process.id,message:`${loop.transmitter.tag} entrega ${formatValue(transmitter)} (${formatValue(transmitter?.engineering)}); ${loop.controller.tag} ${active?'activa':'libera'} el umbral ${Number(threshold).toFixed(2)} mA y ordena ${formatValue(output)}.`});
       }
-      if(events.includes('valve-moved'))responseChart.recordEvent({time:state.elapsedSeconds,loopId:loop.process.id,message:`${loop.valve.tag}: ${opening>previous.opening?'abrió':'cerró'} hasta ${opening.toFixed(0)} %. Acción: ${loop.valve.processRole==='inlet'?'alimentación':'descarga'}.`});
-      const relieving=loop.valve.processRole==='inlet'?opening<100:opening>0;
+      const role=flowRouting.valveRoles(state,loop.process.id).find(item=>item.valve.id===loop.valve.id)?.role||loop.valve.processRole||'outlet';
+      if(events.includes('valve-moved'))responseChart.recordEvent({time:state.elapsedSeconds,loopId:loop.process.id,message:`${loop.valve.tag}: ${opening>previous.opening?'abrió':'cerró'} hasta ${opening.toFixed(0)} %. Acción: ${role==='inlet'?'alimentación':'descarga'}.`});
+      const relieving=role==='inlet'?opening<100:opening>0;
       if(events.includes('pressure-falling')&&loop.pressure?.trendMode==='response'&&loop.ready&&relieving){
         responseChart.recordEvent({time:state.elapsedSeconds,loopId:loop.process.id,message:`${loop.pressure.tag}: la presión comenzó a descender tras la demora configurada (${Number(loop.pressure.delaySeconds||0).toFixed(2)} s).`});
       }
@@ -1543,14 +1708,15 @@
           const flow=result?.engineering||result;
           if (flow?.value != null) inputFlow = toM3PerHour(Number(flow.value), flow.unit);
         }
-        inputFlow*=actuation.inletOpening/100;
-        const outputFlow=(Number(process.outflow)||0)*(actuation.outletConnected?actuation.outletOpening/100:1);
+        const routed=flowRouting.routedFlow(state,process.id,final=>finalAtStart.get(final.id));
+        const hasRoutedSource=state.edges.some(edge=>edge.medium==='hydraulic'&&edge.to===process.id&&nodeById(edge.from)?.kind==='final'&&flowRouting.fluidLinks(state,edge.from).sources.length);
+        inputFlow*=hasRoutedSource?1:actuation.inletOpening/100;
+        inputFlow+=routed;
+        const outputFlow=flowRouting.sourceOutflow(state,process.id,final=>finalAtStart.get(final.id))??(Number(process.outflow)||0)*(actuation.outletConnected?actuation.outletOpening/100:1);
         const delta = ((inputFlow - outputFlow) * seconds / 3600) / (Number(process.capacity) || 1) * 100;
         if (!process.fixed) process.fill = Math.max(0, Math.min(100, (Number(process.fill) || 0) + delta));
       }
-      for(const edge of edgesIn(process.id)){
-        const final=nodeById(edge.from);
-        if(final?.kind!=='final')continue;
+      for(const {valve:final} of flowRouting.valveRoles(state,process.id)){
         const opening=finalAtStart.get(final.id);
         if(opening===undefined)continue;
         for(const action of final.processActions||[])new ProcessAction(process,action).apply(opening,seconds);
@@ -1566,13 +1732,19 @@
     if(measured?.value!==undefined&&baseMagnitude(measured.value,measured.unit).dimension==='flow')return measured;
     if(process.simulationMode==='volume'){
       const controls=processControlInputs(process);
-      const input=(Number(process.inflow)||0)*controls.inletOpening/100;
-      const output=(Number(process.outflow)||0)*(controls.outletConnected?controls.outletOpening/100:1);
+      const routed=flowRouting.routedFlow(state,process.id,final=>valueOf(final)?.value);
+      const hasRoutedSource=state.edges.some(edge=>edge.medium==='hydraulic'&&edge.to===process.id&&nodeById(edge.from)?.kind==='final'&&flowRouting.fluidLinks(state,edge.from).sources.length);
+      const input=(Number(process.inflow)||0)*(hasRoutedSource?1:controls.inletOpening/100)+routed;
+      const output=flowRouting.sourceOutflow(state,process.id,final=>valueOf(final)?.value)??(Number(process.outflow)||0)*(controls.outletConnected?controls.outletOpening/100:1);
       if(Math.max(input,output)>0)return {value:Math.max(input,output),unit:'m³/h'};
     }
     const variable=(process.variables||[]).find(item=>item.type==='flow');
     const reading=variable&&new ProcessVariableSource(process,variable).read();
     if(reading?.value!==undefined)return reading;
+    const routedIn=edgesIn(process.id).filter(edge=>edge.medium==='hydraulic'&&nodeById(edge.from)?.kind==='final')
+      .reduce((sum,edge)=>sum+flowRouting.valveFlow(state,edge.from,final=>valueOf(final)?.value),0);
+    const routedOut=flowRouting.sourceOutflow(state,process.id,final=>valueOf(final)?.value)||0;
+    if(Math.max(routedIn,routedOut)>0)return {value:Math.max(routedIn,routedOut),unit:'m³/h'};
     if(process.simulationMode==='volume')return {value:0,unit:'m³/h'};
     return null;
   }
@@ -1630,6 +1802,7 @@
         const opening=Number(reading?.value);
         const available=reading?.value!==undefined&&Number.isFinite(opening);
         element.style.setProperty('--valve-lift',`${available?visual.valveLift(opening):0}px`);
+        element.style.setProperty('--gate-lift',`${available?visual.valveGateLift(opening):0}px`);
         element.classList.toggle('is-active',available&&opening>0);
         detail=available?opening<=0?'Cerrada':opening>=100?'Abierta':`Abierta ${opening.toFixed(0)} %`:'Sin orden';
       }
@@ -1639,6 +1812,16 @@
       const path=paths.get(edge.id);
       if(!path||path.classList.contains('invalid'))continue;
       const source=nodeById(edge.from),target=nodeById(edge.to);
+      const fluidEdge=edge.medium==='hydraulic'&&(source?.kind==='process'&&target?.kind==='final'||source?.kind==='final'&&target?.kind==='process');
+      if(fluidEdge){
+        const valve=source?.kind==='final'?source:target;
+        const flow=flowRouting.valveFlow(state,valve.id,final=>valueOf(final)?.value);
+        const label=labels.get(edge.id);
+        if(label)label.textContent=`${flow.toFixed(1)} m³/h`;
+        path.classList.toggle('flowing',flow>0);
+        path.classList.toggle('live-signal',flow>0);
+        continue;
+      }
       let reading=null;
       if(source?.kind==='process'){
         const variable=processVariableById(source,edge.variableId);

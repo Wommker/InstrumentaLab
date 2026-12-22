@@ -18,7 +18,8 @@
       const controller = switchPlc?.controlMode==='plc'?switchPlc:next(transmitter?.id, 'controller');
       const signalSource=transmitter||(controller?.controlMode==='plc'&&sensor?.instrumentType==='switch'?sensor:null);
       const valve = next(controller?.id, 'final');
-      const closed = valve && outgoing(valve.id).some(edge => edge.to === process.id);
+      const closed = valve && state.edges.some(edge =>
+        edge.from===valve.id&&edge.to===process.id || edge.from===process.id&&edge.to===valve.id&&edge.medium==='hydraulic');
       const path = [process, sensor, transmitter, controller, valve].filter(Boolean);
       const pathIds = new Set(path.map(node => node.id));
       const pathEdges = new Set(state.edges.filter(edge => pathIds.has(edge.from) && pathIds.has(edge.to)).map(edge => edge.id));
@@ -28,7 +29,7 @@
         {done:Boolean(signalSource && String(signalSource.measurement||'pressure').replace(/^switch_/,'')===processVariable?.type), text:`Conecta un transmisor o switch de ${{pressure:'presión',temperature:'temperatura',flow:'caudal',level:'nivel'}[processVariable?.type]||'la variable'}`, nodeId:signalSource?.id || sensor?.id || process.id, page:signalSource?'measure':'connections'},
         {done:Boolean(controller), text:'Conecta el instrumento al controlador o PLC', nodeId:signalSource?.id || process.id, page:'connections'},
         {done:Boolean(valve), text:'Conecta el controlador a una válvula', nodeId:controller?.id || process.id, page:'connections'},
-        {done:Boolean(closed), text:'Conecta la válvula al equipo', nodeId:valve?.id || process.id, page:'connections'}
+        {done:Boolean(closed), text:'Conecta equipo → válvula si controla la salida; válvula → equipo si controla la entrada', nodeId:valve?.id || process.id, page:'connections'}
       ];
       const pending = steps.filter(step => !step.done);
       return {

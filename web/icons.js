@@ -24,7 +24,7 @@
     arrow:'M4 12h16m-6-6 6 6-6 6',
     plus:'M12 5v14M5 12h14'
   };
-  const aliases = {object:'process',inventory:'variable',source:'connection',measure:'instrument',calibration:'controller',logic:'controller',response:'variable',valve:'final',actions:'arrow',identity:'edit',connections:'connection',parameters:'controller'};
+  const aliases = {object:'process',inventory:'variable',source:'connection',measure:'instrument',calibration:'controller',logic:'controller',response:'variable',valve:'final',actions:'arrow',identity:'edit',connections:'connection',parameters:'controller',appearance:'edit',fluid:'connection'};
   function icon(name) {
     const path = paths[aliases[name] || name] || paths.controller;
     return `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
